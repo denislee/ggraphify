@@ -24,6 +24,7 @@ package doctor
 import (
 	"path/filepath"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dns/ggraphify/internal/board"
@@ -286,14 +287,39 @@ func accountCheck(opts Options) Check {
 // tierCheck is the indirect symptom of a backend that has never worked: every
 // graph at the AST tier, community names that are raw symbols, and no line
 // anywhere saying the semantic pass has not run.
+//
+// Each CoverageOf parses a manifest; serially that was a second of a ~3.5 s
+// doctor run over 263 rows, so they are read by a small pool.
 func tierCheck(opts Options) Check {
-	var files, semantic, ast, graphs int
+	var outs []string
 	for _, row := range opts.Rows {
 		if row.Graph.State == graphstate.StateNone || row.Graph.Out == "" {
 			continue
 		}
-		cov, ok := graphstate.CoverageOf(row.Graph.Out)
-		if !ok || cov.Files == 0 {
+		outs = append(outs, row.Graph.Out)
+	}
+	covs := make([]graphstate.Coverage, len(outs))
+	oks := make([]bool, len(outs))
+	var wg sync.WaitGroup
+	next := make(chan int)
+	for w := 0; w < min(tierWorkers, len(outs)); w++ {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			for i := range next {
+				covs[i], oks[i] = graphstate.CoverageOf(outs[i])
+			}
+		}()
+	}
+	for i := range outs {
+		next <- i
+	}
+	close(next)
+	wg.Wait()
+
+	var files, semantic, ast, graphs int
+	for i, cov := range covs {
+		if !oks[i] || cov.Files == 0 {
 			continue
 		}
 		graphs++
@@ -325,6 +351,10 @@ func tierCheck(opts Options) Check {
 	}
 	return Check{Name: "semantic tier", Value: value, Level: OK}
 }
+
+// tierWorkers bounds tierCheck's pool: manifest parsing is CPU and a little
+// disk, and eight is past the point where more helps on the machines this runs on.
+const tierWorkers = 8
 
 // Text renders the report the way the plan asked for it: one line per
 // invariant, aligned, with the remedy after an arrow when there is one.

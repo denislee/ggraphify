@@ -75,6 +75,15 @@ Exit status is 0 when every invariant holds and 1 when one is broken.
 		d = set.Depth
 	}
 
+	// graphify's own probe runs a subprocess, so it gets a deadline of its
+	// own: a doctor that hangs is a doctor nobody puts in a cron. It runs
+	// beside the scan rather than after it — the two share nothing, and the
+	// probe was ~0.16 s added to the end of every run.
+	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+	defer cancel()
+	probed := make(chan gfy.Version, 1)
+	go func() { probed <- gfy.Probe(ctx) }()
+
 	rows, err := board.Scan(board.Options{
 		Roots:         roots,
 		Depth:         d,
@@ -100,11 +109,6 @@ Exit status is 0 when every invariant holds and 1 when one is broken.
 		return 1
 	}
 
-	// graphify's own probe runs a subprocess, so it gets a deadline of its
-	// own: a doctor that hangs is a doctor nobody puts in a cron.
-	ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
-	defer cancel()
-
 	rep := doctor.Run(doctor.Options{
 		Rows:             rows,
 		OutBase:          doctor.ExpandBase(outBase),
@@ -114,7 +118,7 @@ Exit status is 0 when every invariant holds and 1 when one is broken.
 		OpenCodeZenModel: set.OpenCodeZenModel,
 		OllamaCloudModel: set.OllamaCloudModel,
 		ClaudeAccount:    set.ClaudeAccount,
-		Version:          gfy.Probe(ctx),
+		Version:          <-probed,
 	})
 
 	if *asJSON {
