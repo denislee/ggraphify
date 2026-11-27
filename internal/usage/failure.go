@@ -3,6 +3,7 @@ package usage
 import (
 	"bytes"
 	"encoding/json"
+	"slices"
 	"strings"
 	"time"
 )
@@ -308,11 +309,24 @@ type pendingSet struct {
 
 func newPendingSet(prev map[string]pendingCall, since time.Time) *pendingSet {
 	p := &pendingSet{byID: map[string]pendingCall{}}
+	// Oldest first, as they were first seen: a map has no order, and the
+	// maxPending eviction in put drops order[0] on the assumption that it is
+	// the oldest call.
+	ids := make([]string, 0, len(prev))
 	for id, c := range prev {
 		if id == "" || c.Seen.Before(since) {
 			continue
 		}
-		p.put(id, c)
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b string) int {
+		if c := prev[a].Seen.Compare(prev[b].Seen); c != 0 {
+			return c
+		}
+		return strings.Compare(a, b)
+	})
+	for _, id := range ids {
+		p.put(id, prev[id])
 	}
 	return p
 }

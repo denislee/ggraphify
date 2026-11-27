@@ -15,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -883,6 +884,10 @@ func rootKey(opts Options) string {
 	sb.WriteString(OutSpec{Name: opts.OutName, Base: opts.OutBase}.OutName())
 	sb.WriteByte('|')
 	sb.WriteString(opts.OutBase)
+	sb.WriteByte('|')
+	// Depth decides which checkouts a walk finds, so a changed depth must not
+	// be answered from a walk at the old one for the rest of the TTL.
+	sb.WriteString(strconv.Itoa(opts.Depth))
 	sb.WriteByte('|')
 	if opts.ShowHidden {
 		sb.WriteString("hidden|")
