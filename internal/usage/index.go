@@ -6,9 +6,11 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"sync"
+	"syscall"
 	"time"
 )
 
@@ -69,6 +71,17 @@ type Index struct {
 	gen       uint64
 	savedGen  uint64
 	savedPath string
+
+	// ownersSwept is set once prune has swept Owners against a full live
+	// set. After that the sweep reruns only when a Day or Session was
+	// deleted — the only way an owner can lose its last reference — instead
+	// of rebuilding a set over every session on every 2 s tick.
+	ownersSwept bool
+	// cutKey is DayKey of the last prune's since, and cutYD that day's
+	// year*1000+yearday: the key is a Format, and the window's start moves
+	// once a day, not once a tick.
+	cutKey string
+	cutYD  int
 }
 
 // scanCache is Update's private working state. See Index.scan.
@@ -81,6 +94,7 @@ type scanCache struct {
 	keepG    []keptState
 	present  map[string]struct{}
 	listed   []string
+	st       syscall.Stat_t // statFile's reused buffer
 }
 
 // keptState is one graft session file whose state changed this tick.
@@ -386,6 +400,7 @@ func (x *Index) Update(ctx context.Context, opts Options) error {
 	)
 
 	sc.paths = sc.paths[:0]
+	staleNS := stale.UnixNano()
 	for _, acct := range opts.Accounts {
 		start := len(sc.paths)
 		var err error
@@ -397,21 +412,21 @@ func (x *Index) Update(ctx context.Context, opts Options) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
-			fi, err := os.Stat(p)
-			if err != nil {
+			size, modNS, ok := statFile(p, &sc.st)
+			if !ok {
 				continue
 			}
-			if fi.ModTime().Before(stale) {
+			if modNS < staleNS {
 				continue
 			}
 			st := files[p]
-			if st.Size == fi.Size() && st.ModNS == fi.ModTime().UnixNano() {
+			if st.Size == size && st.ModNS == modNS {
 				nextF[p] = st
 				continue
 			}
 			off := st.Offset
 			fileSince := since
-			if fi.Size() < off || (st.Tail != 0 && tailPrint(p, off) != st.Tail) {
+			if size < off || (st.Tail != 0 && tailPrint(p, off) != st.Tail) {
 				// The file shrank, or grew but no longer carries what was read
 				// up to the old offset: it was rotated or rewritten, and that
 				// offset points into the middle of a different file. Start over
@@ -443,12 +458,13 @@ func (x *Index) Update(ctx context.Context, opts Options) error {
 			}
 			scans = append(scans, ss)
 			nextF[p] = FileState{
-				Size: fi.Size(), ModNS: fi.ModTime().UnixNano(), Offset: end,
+				Size: size, ModNS: modNS, Offset: end,
 				Tools: st.Tools + ss.Tools, Tail: tailPrint(p, end), Through: through,
 			}
 		}
 	}
 	sc.forgetAccounts(opts.Accounts)
+	sc.forgetRepos(opts.Repos)
 
 	for _, repo := range opts.Repos {
 		if err := ctx.Err(); err != nil {
@@ -725,11 +741,16 @@ func (x *Index) repoDay(day, repo string) *RepoDay {
 // It reports whether it removed anything.
 func (x *Index) prune(since, stale time.Time) bool {
 	changed := false
-	cut := DayKey(since)
+	dropped := false // a Day or a Session went, so an owner may be orphaned
+	sl := since.Local()
+	if yd := sl.Year()*1000 + sl.YearDay(); yd != x.cutYD || x.cutKey == "" {
+		x.cutKey, x.cutYD = DayKey(since), yd
+	}
+	cut := x.cutKey
 	for day := range x.Days {
 		if day < cut {
 			delete(x.Days, day)
-			changed = true
+			changed, dropped = true, true
 		}
 	}
 	// A session is dropped on its last line of activity, not on the day it
@@ -738,7 +759,7 @@ func (x *Index) prune(since, stale time.Time) bool {
 	for id, r := range x.Sessions {
 		if r == nil || r.Last.Before(since) {
 			delete(x.Sessions, id)
-			changed = true
+			changed, dropped = true, true
 		}
 	}
 	staleNS := stale.UnixNano()
@@ -754,24 +775,19 @@ func (x *Index) prune(since, stale time.Time) bool {
 			changed = true
 		}
 	}
-	live := map[string]bool{}
-	for _, d := range x.Days {
-		for _, rd := range d.Repos {
-			for _, s := range rd.Sessions {
-				live[s] = true
-			}
-		}
-	}
-	for id := range x.Sessions {
-		live[id] = true
-	}
-	for s := range x.Owners {
-		if !live[s] {
-			delete(x.Owners, s)
+	if dropped || !x.ownersSwept {
+		if x.sweepOwners() {
 			changed = true
 		}
+		x.ownersSwept = true
 	}
-	sort.SliceStable(x.Recent, func(i, j int) bool { return x.Recent[i].At.Before(x.Recent[j].At) })
+	// Recent is appended in scan order, which is almost always time order:
+	// checking is one pass with no allocation, where an unconditional stable
+	// sort was a reflection swapper and a scratch buffer every tick.
+	byAt := func(a, b Event) int { return a.At.Compare(b.At) }
+	if !slices.IsSortedFunc(x.Recent, byAt) {
+		slices.SortStableFunc(x.Recent, byAt)
+	}
 	before := len(x.Recent)
 	keep := x.Recent[:0]
 	for _, e := range x.Recent {
@@ -789,6 +805,30 @@ func (x *Index) prune(since, stale time.Time) bool {
 	for id, c := range x.Pending {
 		if c.Seen.Before(since) {
 			delete(x.Pending, id)
+			changed = true
+		}
+	}
+	return changed
+}
+
+// sweepOwners drops the session-to-account entries no Day or Session refers
+// to any more, and reports whether it dropped any.
+func (x *Index) sweepOwners() bool {
+	live := make(map[string]struct{}, len(x.Sessions))
+	for _, d := range x.Days {
+		for _, rd := range d.Repos {
+			for _, s := range rd.Sessions {
+				live[s] = struct{}{}
+			}
+		}
+	}
+	for id := range x.Sessions {
+		live[id] = struct{}{}
+	}
+	changed := false
+	for s := range x.Owners {
+		if _, ok := live[s]; !ok {
+			delete(x.Owners, s)
 			changed = true
 		}
 	}

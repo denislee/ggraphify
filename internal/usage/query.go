@@ -197,6 +197,7 @@ func (x *Index) Summarize(w Window) Summary {
 		if day == nil {
 			continue
 		}
+		var dayAt time.Time
 		for cwd, rd := range day.Repos {
 			if w.Repo != "" && !RepoMatch(w.Repo, cwd) {
 				continue
@@ -256,8 +257,11 @@ func (x *Index) Summarize(w Window) Summary {
 				// most this can say is which day the last one fell on. That
 				// is what the dashboard shows, and claiming a time of day the
 				// counter never held would be a worse answer.
-				if d := ParseDay(key); d.After(f.Last) {
-					f.Last = d
+				if dayAt.IsZero() {
+					dayAt = ParseDay(key) // once per day, not per fail key
+				}
+				if dayAt.After(f.Last) {
+					f.Last = dayAt
 				}
 				s.FailSplit[cwd] = f
 			}

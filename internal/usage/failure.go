@@ -121,15 +121,21 @@ func failKey(t Tool, f Fail, verb string) string {
 
 // splitFail is failKey's inverse.
 func splitFail(s string) (Tool, Fail, string) {
-	parts := strings.SplitN(s, "/", 3)
-	if len(parts) != 3 {
+	// Two Cuts, as splitCounter does: SplitN allocated a slice per key, and
+	// Summarize calls this for every fail key of every repository-day.
+	tool, rest, ok := strings.Cut(s, "/")
+	if !ok {
+		return Graphify, FailOther, s
+	}
+	reason, verb, ok := strings.Cut(rest, "/")
+	if !ok {
 		return Graphify, FailOther, s
 	}
 	t := Graphify
-	if parts[0] == "graft" {
+	if tool == "graft" {
 		t = Graft
 	}
-	return t, parseFail(parts[1]), parts[2]
+	return t, parseFail(reason), verb
 }
 
 // The sentences the two tools print when the repository they were pointed at

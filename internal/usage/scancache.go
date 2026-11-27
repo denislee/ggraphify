@@ -140,6 +140,27 @@ func (sc *scanCache) forgetAccounts(accts []Account) {
 	}
 }
 
+// forgetRepos drops the session-directory stamps of repositories no longer
+// on the board, as forgetAccounts does for accounts: the map was keyed by
+// every repository ever seen and never shrank.
+func (sc *scanCache) forgetRepos(repos []string) {
+	// Only once it has outgrown the board: until then every stamp can be a
+	// current repository's, and building the keep set each 2 s tick to find
+	// nothing would cost more than the leak it prevents.
+	if len(sc.sessDirs) <= len(repos) {
+		return
+	}
+	keep := make(map[string]struct{}, len(repos))
+	for _, r := range repos {
+		keep[r] = struct{}{}
+	}
+	for r := range sc.sessDirs {
+		if _, ok := keep[r]; !ok {
+			delete(sc.sessDirs, r)
+		}
+	}
+}
+
 // sessionDirChanged reports whether a repository's graft session directory
 // may hold anything the last update did not see, and returns its path.
 //

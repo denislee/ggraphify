@@ -25,10 +25,13 @@ type Cache struct {
 	TTL time.Duration
 }
 
-// DefaultTTL is short: the file is a few kilobytes, so re-reading it costs
-// almost nothing, and the cache exists to collapse one scan's worth of
-// lookups rather than to avoid the read across ticks.
-const DefaultTTL = 5 * time.Second
+// DefaultTTL bounds trust in an unchanged stat key. The key already catches
+// every write graphify makes (and every write path here calls Invalidate), so
+// what the TTL is left to catch is a symlink on the way to a member's graph
+// changing under it — rare, and minutes are fine. It used to be 5 s, which
+// re-parsed and path-resolved a 141-entry manifest (27 ms, 3k allocs) on most
+// board ticks to learn nothing.
+const DefaultTTL = 5 * time.Minute
 
 // Load returns the manifest, re-reading it when the file has changed or the
 // entry has expired. It never returns nil.

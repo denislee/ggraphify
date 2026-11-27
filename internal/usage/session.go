@@ -155,14 +155,19 @@ func (x *Index) SessionRolls(w Window, n int) []SessionRoll {
 		}
 		hits = append(hits, r)
 	}
-	sort.SliceStable(hits, func(i, j int) bool {
-		if !hits[i].Last.Equal(hits[j].Last) {
-			return hits[i].Last.After(hits[j].Last)
+	// The order is total (Last, then the unique Session id), so a top-n
+	// selection gives exactly the prefix a full sort would: the live watch
+	// asks for 16 of ~7k sessions every couple of seconds.
+	newer := func(a, b *SessionRoll) bool {
+		if !a.Last.Equal(b.Last) {
+			return a.Last.After(b.Last)
 		}
-		return hits[i].Session < hits[j].Session
-	})
+		return a.Session < b.Session
+	}
 	if n > 0 && len(hits) > n {
-		hits = hits[:n]
+		hits = topN(hits, n, newer)
+	} else {
+		sort.Slice(hits, func(i, j int) bool { return newer(hits[i], hits[j]) })
 	}
 	out := make([]SessionRoll, 0, len(hits))
 	for _, r := range hits {
@@ -197,9 +202,11 @@ func (x *Index) SessionCount(w Window) (total, used int) {
 // dropped while the next update keeps folding into the original.
 func (r *SessionRoll) clone() SessionRoll {
 	out := *r
-	out.Counts = make(map[string]int, len(r.Counts))
-	for k, v := range r.Counts {
-		out.Counts[k] = v
+	if r.Counts != nil {
+		out.Counts = make(map[string]int, len(r.Counts))
+		for k, v := range r.Counts {
+			out.Counts[k] = v
+		}
 	}
 	if r.Fails != nil {
 		out.Fails = make(map[string]int, len(r.Fails))
@@ -208,4 +215,23 @@ func (r *SessionRoll) clone() SessionRoll {
 		}
 	}
 	return out
+}
+
+// topN returns the n first elements of xs under less, in order, without
+// sorting the rest: an insertion into a sorted window of n, O(len·log n).
+func topN(xs []*SessionRoll, n int, less func(a, b *SessionRoll) bool) []*SessionRoll {
+	top := make([]*SessionRoll, 0, n+1)
+	for _, x := range xs {
+		if len(top) == n && !less(x, top[n-1]) {
+			continue
+		}
+		i := sort.Search(len(top), func(i int) bool { return less(x, top[i]) })
+		top = append(top, nil)
+		copy(top[i+1:], top[i:])
+		top[i] = x
+		if len(top) > n {
+			top = top[:n]
+		}
+	}
+	return top
 }

@@ -120,6 +120,12 @@ type Manifest struct {
 
 	byTag  map[string]Entry
 	byPath map[string]Entry
+
+	// norm memoises normalize for ByGraph. A board scan asks about every row,
+	// most of which are not members, and each miss was an EvalSymlinks walk;
+	// the memo lives as long as this manifest does (see DefaultTTL).
+	normMu sync.Mutex
+	norm   map[string]string
 }
 
 // Load reads the manifest at path. A missing file is not an error: it is the
@@ -167,6 +173,22 @@ func Load(path string) *Manifest {
 			}
 		}
 	}
+	// The cleaned spelling too, when it differs from the resolved one, so a
+	// lookup by the path as written can hit without resolving anything.
+	for _, e := range m.Entries {
+		r := raw.Repos[e.Tag]
+		if !filepath.IsAbs(r.SourcePath) {
+			continue
+		}
+		c := filepath.Clean(r.SourcePath)
+		if c == e.Source {
+			continue
+		}
+		if best, ok := m.byPath[e.Source]; ok {
+			m.byPath[c] = best
+		}
+	}
+	pruneHashMemos(m.byPath)
 	sort.Slice(m.Entries, func(i, j int) bool { return m.Entries[i].Tag < m.Entries[j].Tag })
 	return m
 }
@@ -215,8 +237,28 @@ func (m *Manifest) ByGraph(graphPath string) (Entry, bool) {
 	if m == nil || graphPath == "" {
 		return Entry{}, false
 	}
-	e, ok := m.byPath[normalize(graphPath)]
+	if filepath.IsAbs(graphPath) {
+		if e, ok := m.byPath[filepath.Clean(graphPath)]; ok {
+			return e, true
+		}
+	}
+	e, ok := m.byPath[m.normalize(graphPath)]
 	return e, ok
+}
+
+// normalize is the package normalize, memoised on this manifest.
+func (m *Manifest) normalize(p string) string {
+	m.normMu.Lock()
+	defer m.normMu.Unlock()
+	if n, ok := m.norm[p]; ok {
+		return n
+	}
+	if m.norm == nil {
+		m.norm = map[string]string{}
+	}
+	n := normalize(p)
+	m.norm[p] = n
+	return n
 }
 
 // Member is one row's verdict: is this repository's graph in the global graph,
@@ -355,6 +397,21 @@ func sourceHash(path string) (string, bool) {
 	return h, true
 }
 
+// pruneHashMemos drops memos for graphs the manifest no longer lists, so the
+// memo map shrinks when a member is removed instead of growing for the life
+// of the process.
+func pruneHashMemos(members map[string]Entry) {
+	hashMu.Lock()
+	defer hashMu.Unlock()
+	for p := range hashMemos {
+		if _, ok := members[p]; !ok {
+			if _, ok := members[filepath.Clean(p)]; !ok {
+				delete(hashMemos, p)
+			}
+		}
+	}
+}
+
 func fileHash(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
@@ -393,8 +450,11 @@ func normalize(p string) string {
 	// EvalSymlinks fails on a path that no longer exists — a removed checkout,
 	// a graph that was deleted — and that is a case the manifest is expected
 	// to contain. The cleaned path is the honest answer there.
-	if resolved, err := filepath.EvalSymlinks(p); err == nil {
+	if resolved, err := evalSymlinks(p); err == nil {
 		return resolved
 	}
 	return p
 }
+
+// evalSymlinks is filepath.EvalSymlinks, a variable so a test can count it.
+var evalSymlinks = filepath.EvalSymlinks
