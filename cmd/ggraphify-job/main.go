@@ -140,7 +140,13 @@ func run() int {
 	// The same sizing the board applies before it submits: without it a local
 	// backend gets graphify's 60_000-token default chunks, which an ollama
 	// context slot silently truncates from the front.
-	gfy.ApplyLocalSizing(&p)
+	// Only for a kind that talks to a model: sizing is a cold ProbeLocal
+	// (~200 ms of HTTP and systemd reads), and an update or export has no
+	// chunks to size. Before the -n exit on purpose, so a dry run prints the
+	// argv that would really run.
+	if gfy.WeightOf(*kind) != gfy.NoLLM {
+		gfy.ApplyLocalSizing(&p)
+	}
 	// graft's deep pass resolves its own backend and model: it runs on a model
 	// on this machine or it does not run, so -backend/-model are a preference
 	// here rather than the answer, exactly as they are on the board. Refusing

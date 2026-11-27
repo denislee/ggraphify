@@ -1430,8 +1430,6 @@ func maxInt(a, b int) int {
 	return b
 }
 
-
-
 // shortCount is the compact form big token counts are read in.
 func shortCount(n int64) string {
 	switch {

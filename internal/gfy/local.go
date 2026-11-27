@@ -647,21 +647,11 @@ func derivedSlots(base string) (int, string) {
 		return 1, "not measurable for a server on another host — assuming one at a time; " +
 			"set " + OllamaSlotsVar + " if you know it serves more"
 	}
-	for _, u := range []struct {
-		scope []string
-		what  string
-	}{
-		{[]string{"--user"}, "the per-user ollama.service"},
-		{nil, "the system ollama.service"},
-	} {
-		if u.scope != nil && !unitEnabled("ollama.service", u.scope...) {
+	for _, u := range ollamaUnits() {
+		if !u.applies() {
 			continue
 		}
-		if u.scope == nil && !unitExists("ollama.service") {
-			continue
-		}
-		env := unitEnviron("ollama.service", u.scope...)
-		if v, ok := env[OllamaParallelVar]; ok {
+		if v, ok := u.env[OllamaParallelVar]; ok {
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
 				return n, OllamaParallelVar + "=" + strconv.Itoa(n) + " in " + u.what
 			}
@@ -729,20 +719,11 @@ func derivedContext(base string, slots int) (int, string) {
 		return 0, "not measurable for a server on another host with nothing loaded — " +
 			"set " + OllamaContextSlotVar + " if you know its per-slot context"
 	}
-	for _, u := range []struct {
-		scope []string
-		what  string
-	}{
-		{[]string{"--user"}, "the per-user ollama.service"},
-		{nil, "the system ollama.service"},
-	} {
-		if u.scope != nil && !unitEnabled("ollama.service", u.scope...) {
+	for _, u := range ollamaUnits() {
+		if !u.applies() {
 			continue
 		}
-		if u.scope == nil && !unitExists("ollama.service") {
-			continue
-		}
-		if v, ok := unitEnviron("ollama.service", u.scope...)[OllamaContextVar]; ok {
+		if v, ok := u.env[OllamaContextVar]; ok {
 			if n, err := strconv.Atoi(strings.TrimSpace(v)); err == nil && n > 0 {
 				return perSlot(n), OllamaContextVar + "=" + strconv.Itoa(n) + " in " + u.what +
 					", across " + strconv.Itoa(slots) + " slot(s)"
@@ -762,32 +743,117 @@ func derivedContext(base string, slots int) (int, string) {
 		"so ollama's stock " + strconv.Itoa(DefaultOllamaContext) + "-token slot"
 }
 
-// unitEnviron reads a unit's Environment= as a map, without starting anything.
-//
-// systemd prints the whole block on one line, space-separated, quoting only
-// values that contain spaces — and none of ollama's do, which is why this
-// splits on whitespace rather than carrying a shell parser. A value that did
-// contain a space would be read wrong; it would also not be a value this
-// function is ever asked about.
-func unitEnviron(unit string, scope ...string) map[string]string {
+// unitFacts is what one `systemctl show` says about ollama.service in one
+// scope: whether systemd knows it, whether it is enabled, and its
+// Environment=. derivedSlots and derivedContext ask the same questions of the
+// same two units, and asked separately that was eight subprocesses (`cat`,
+// `is-enabled`, `show`, per scope, per function) — 100-200 ms per cold probe.
+type unitFacts struct {
+	user    bool // the per-user unit (--user), else the system one
+	exists  bool
+	enabled bool
+	env     map[string]string
+	what    string
+}
+
+// applies is the rule both callers used: the per-user unit counts only when
+// enabled (a disabled one is a leftover beside the system server — see
+// unitEnabled), the system unit whenever it exists.
+func (u unitFacts) applies() bool {
+	if u.user {
+		return u.enabled
+	}
+	return u.exists
+}
+
+// unitFactsTTL is how long ollamaUnits trusts its last answer. A unit's
+// configuration changes when somebody edits and reloads it, not between two
+// probes five seconds apart; independent of the probe epoch on purpose, so an
+// InvalidateLocalProbe (which is about the server, not systemd) re-asks the
+// server without re-spawning systemctl.
+const unitFactsTTL = 60 * time.Second
+
+var unitFactsCache struct {
+	sync.Mutex
+	at    time.Time
+	units [2]unitFacts
+}
+
+// systemctlOutput runs systemctl; a seam so tests can count and fake spawns.
+var systemctlOutput = func(args ...string) ([]byte, error) {
 	if _, err := exec.LookPath("systemctl"); err != nil {
-		return nil
+		return nil, err
 	}
-	args := append(append([]string{}, scope...), "show", unit, "--property=Environment")
-	out, err := exec.Command("systemctl", args...).Output()
+	return exec.Command("systemctl", args...).Output()
+}
+
+// ollamaUnits is the per-user then the system ollama.service, the order
+// derivedSlots and derivedContext consult them in: two `systemctl show`
+// spawns, or none within unitFactsTTL.
+func ollamaUnits() [2]unitFacts {
+	c := &unitFactsCache
+	c.Lock()
+	defer c.Unlock()
+	if !c.at.IsZero() && time.Since(c.at) < unitFactsTTL {
+		return c.units
+	}
+	c.units = [2]unitFacts{
+		showUnit("ollama.service", true, "the per-user ollama.service"),
+		showUnit("ollama.service", false, "the system ollama.service"),
+	}
+	c.at = time.Now()
+	return c.units
+}
+
+// invalidateUnitFacts drops ollamaUnits' answer, for tests and for a caller
+// that has just changed a unit.
+func invalidateUnitFacts() {
+	unitFactsCache.Lock()
+	unitFactsCache.at = time.Time{}
+	unitFactsCache.Unlock()
+}
+
+// showUnit reads LoadState, UnitFileState and Environment in one call.
+//
+// LoadState "not-found" is what `systemctl cat` failing meant; UnitFileState
+// takes the values `is-enabled` exits zero for. systemd prints Environment= on
+// one line, space-separated, quoting only values that contain spaces — and
+// none of ollama's do, which is why this splits on whitespace rather than
+// carrying a shell parser.
+func showUnit(unit string, user bool, what string) unitFacts {
+	f := unitFacts{user: user, what: what}
+	args := []string{"show", unit, "--property=LoadState,UnitFileState,Environment"}
+	if user {
+		args = append([]string{"--user"}, args...)
+	}
+	out, err := systemctlOutput(args...)
 	if err != nil {
-		return nil
+		return f
 	}
-	line := strings.TrimSpace(string(out))
-	line = strings.TrimPrefix(line, "Environment=")
-	m := map[string]string{}
-	for _, f := range strings.Fields(line) {
-		k, v, ok := strings.Cut(f, "=")
-		if ok {
-			m[k] = strings.Trim(v, `"`)
+	for _, line := range strings.Split(string(out), "\n") {
+		k, v, ok := strings.Cut(strings.TrimSpace(line), "=")
+		if !ok {
+			continue
+		}
+		switch k {
+		case "LoadState":
+			f.exists = v != "" && v != "not-found"
+		case "UnitFileState":
+			switch v {
+			case "enabled", "enabled-runtime", "static", "indirect", "generated", "transient", "alias":
+				f.enabled = true
+			}
+		case "Environment":
+			f.env = map[string]string{}
+			for _, kv := range strings.Fields(v) {
+				if ek, ev, ok := strings.Cut(kv, "="); ok {
+					f.env[ek] = strings.Trim(ev, `"`)
+				}
+			}
 		}
 	}
-	return m
+	f.enabled = f.enabled && f.exists
+	return f
 }
 
 // OllamaSizing is the server configuration the board starts ollama with, and
@@ -1379,8 +1445,8 @@ func StartOllama() (string, error) {
 	// Already up is the commonest case by far — the settings page offers the
 	// button whenever the port looked silent, and a slow cold start means two
 	// clicks. Nothing below is worth doing twice.
-	InvalidateLocalProbe()
-	if ProbeLocal(OllamaBackend).Reach {
+	if ollamaAnswers() {
+		InvalidateLocalProbe() // the next ProbeLocal measures the live server
 		return alreadyRunning, nil
 	}
 	bin := Ollama()
@@ -1438,17 +1504,36 @@ func StartOllama() (string, error) {
 		go reapOllama(cmd) // reap, so it never becomes a zombie
 	}
 
-	deadline := time.Now().Add(10 * time.Second)
+	if !waitOllama(10*time.Second, 400*time.Millisecond) {
+		return how, errOllamaSilent
+	}
+	return how, nil
+}
+
+// waitOllama polls until the server answers or limit passes. Each pass is one
+// GET of the model list — not a full probe, which while the server is down
+// also derives a context slot from systemd (four spawns) every 400 ms. The
+// probe cache is dropped once, when it answers, so the next ProbeLocal
+// measures the server that is now there.
+func waitOllama(limit, every time.Duration) bool {
+	deadline := time.Now().Add(limit)
 	for {
-		InvalidateLocalProbe()
-		if ProbeLocal(OllamaBackend).Reach {
-			return how, nil
+		if ollamaAnswers() {
+			InvalidateLocalProbe()
+			return true
 		}
 		if time.Now().After(deadline) {
-			return how, errOllamaSilent
+			return false
 		}
-		time.Sleep(400 * time.Millisecond)
+		time.Sleep(every)
 	}
+}
+
+// ollamaAnswers reports whether the local ollama answers its model list: the
+// reach half of a probe, alone. A variable so a test can stand in for it.
+var ollamaAnswers = func() bool {
+	_, err := fetchModels(OllamaBaseURL())
+	return err == ""
 }
 
 // alreadyRunning is StartOllama's answer when the port was already

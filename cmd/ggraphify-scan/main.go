@@ -121,6 +121,14 @@ func main() {
 		return
 	}
 
+	// -index and -groups exit before any filter, and neither reads drift: the
+	// index entry is the graph's location and its built state, a group is a
+	// count of paths. The walk was ~2/3 of their run (8.7 s vs 3 s on 263
+	// rows), and skipping it makes -index agree with ggraphify-job's
+	// publishIndex, which has always scanned with SkipDrift.
+	if *writeIdx || *groups {
+		opts.SkipDrift = true
+	}
 	rows, err := board.Scan(opts)
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "ggraphify-scan:", err)
