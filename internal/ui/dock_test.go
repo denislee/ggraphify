@@ -187,3 +187,23 @@ func TestDescribeOut(t *testing.T) {
 		}
 	}
 }
+
+// TestQueuedGroupCaps pins W3: a long queue lists dockMaxQueuedRows rows and
+// counts the rest in the header, which still carries the full count.
+func TestQueuedGroupCaps(t *testing.T) {
+	q := make([]jobs.Snapshot, 300)
+	for i := range q {
+		q[i] = jobs.Snapshot{ID: uint64(i + 1), Status: jobs.Queued}
+	}
+	h, rows := queuedGroup(q)
+	if len(rows) != dockMaxQueuedRows || h.count != 300 {
+		t.Fatalf("rows = %d, count = %d", len(rows), h.count)
+	}
+	if !strings.Contains(h.note, "+260 more") {
+		t.Fatalf("note = %q", h.note)
+	}
+	h, rows = queuedGroup(q[:5])
+	if len(rows) != 5 || h.note != "" {
+		t.Fatalf("short queue: rows = %d note = %q", len(rows), h.note)
+	}
+}

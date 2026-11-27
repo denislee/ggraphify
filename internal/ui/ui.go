@@ -189,7 +189,10 @@ type App struct {
 	// finished job. Without this, a board whose repository set is stable
 	// repaints nothing between the moment a fix succeeds and the moment
 	// somebody scrolls the row out of view and back. See repaintRows.
-	repaints []func()
+	repaints []colRepaint
+	// tickMinute is the wall-clock minute the tick last repainted the
+	// minute-granular columns in. See tickRepaint.
+	tickMinute int64
 
 	// The detail half.
 	detail   *detailPane
@@ -378,6 +381,11 @@ type App struct {
 	quitConfirmed bool
 
 	rescanTick rescanTimer
+	// jobsFlush and persistSoon coalesce what a job transition used to do
+	// inline, per event: the board-wide repaint and the sidecar snapshot.
+	// A 300-repo sweep is ~900 transitions; see flushJobs.
+	jobsFlush   coalescer
+	persistSoon coalescer
 }
 
 // New builds the board.
@@ -709,7 +717,7 @@ func (a *App) tick() {
 	// nothing re-binds it — QueueDraw repaints the widget with the text it
 	// already has. This is what "a running job's cell is repainted every
 	// second" in jobCell has always meant, and what it now does.
-	a.repaintRows()
+	a.tickRepaint()
 	a.refreshStatus()
 	// A dead backend can come back — `ollama serve` in another terminal, a
 	// key exported into the environment this board inherited on a relaunch —
@@ -1212,16 +1220,7 @@ func (a *App) onJobEvent(ev jobs.Event) {
 			applog.Infof("job %d resumed: %s", s.ID, s.Label)
 			a.toastf("%s resumed", s.Label)
 		}
-		a.view.QueueDraw()
-		a.resortJobs()
-		a.refreshStatus()
-		a.detail.reloadJobs()
-		if a.dock != nil {
-			a.dock.reloadJobs()
-		}
-		if a.jobsPage != nil {
-			a.jobsPage.reload()
-		}
+		a.flushJobsSoon()
 		return
 	}
 
@@ -1229,7 +1228,7 @@ func (a *App) onJobEvent(ev jobs.Event) {
 	// submission, a start, a completion. It is one debounced write of a
 	// bounded list, and it is what makes the queue survive a crash rather
 	// than only a clean quit, where the handler in Run would have caught it.
-	a.persistJobs()
+	a.persistJobsSoon()
 	switch s.Status {
 	case jobs.Running:
 		applog.Infof("job %d started: %s", s.ID, s.Command())
@@ -1283,9 +1282,28 @@ func (a *App) onJobEvent(ev jobs.Event) {
 		// middle of a write as readily as an error does.
 		a.reDerive(s)
 	}
-	// Not QueueDraw alone: a transition — queued to running, running to ok —
-	// changes what the Job and Status cells should say, and a redraw of a
-	// widget GTK never re-bound repaints the previous words.
+	a.flushJobsSoon()
+}
+
+// flushJobsSoon schedules one flushJobs for however many transitions arrive
+// within jobsFlushDelay.
+func (a *App) flushJobsSoon() { a.jobsFlush.mark(jobsFlushDelay, a.flushJobs) }
+
+// persistJobsSoon schedules one persistJobs, so the snapshot is taken when it
+// is written rather than once per transition (the store's own debounce only
+// ever covered the disk write).
+func (a *App) persistJobsSoon() { a.persistSoon.mark(persistJobsDelay, a.persistJobs) }
+
+const (
+	jobsFlushDelay   = 100  // ms: a burst of transitions is one repaint
+	persistJobsDelay = 1000 // ms: the sidecar is crash insurance, not a log
+)
+
+// flushJobs is the board-wide part of a job transition, run once per burst.
+// Not QueueDraw alone: a transition — queued to running, running to ok —
+// changes what the Job and Status cells should say, and a redraw of a widget
+// GTK never re-bound repaints the previous words.
+func (a *App) flushJobs() {
 	a.repaintRows()
 	a.view.QueueDraw()
 	a.resortJobs()
@@ -1297,6 +1315,30 @@ func (a *App) onJobEvent(ev jobs.Event) {
 	if a.jobsPage != nil {
 		a.jobsPage.reload()
 	}
+}
+
+// coalescer runs a function once, delay after the first of any number of
+// marks; marks while one is pending fold into it. Main thread only. add is the
+// glib timeout, a seam for tests.
+type coalescer struct {
+	pending bool
+	add     func(ms uint, f func() bool)
+}
+
+func (c *coalescer) mark(ms uint, run func()) {
+	if c.pending {
+		return
+	}
+	c.pending = true
+	add := c.add
+	if add == nil {
+		add = func(ms uint, f func() bool) { coreglib.TimeoutAdd(ms, f) }
+	}
+	add(ms, func() bool {
+		c.pending = false
+		run()
+		return false
+	})
 }
 
 // deriveScope is how much of the board a finished job invalidates.

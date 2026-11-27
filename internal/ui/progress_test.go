@@ -85,3 +85,21 @@ func TestJobProgressClassDefined(t *testing.T) {
 		t.Error("the jobprogress class is not defined in the stylesheet")
 	}
 }
+
+// TestJobProgressMemo pins W7: a second ask with the log unchanged is a map
+// hit with no allocation, and a write that moves the log moves the answer.
+func TestJobProgressMemo(t *testing.T) {
+	buf := ringbuf.New(1 << 12)
+	buf.WriteString("extract  10%\n")
+	s := &jobs.Snapshot{ID: 7, Status: jobs.Running, Log: buf}
+	if f, _, ok := jobProgress(s); !ok || f != 0.10 {
+		t.Fatalf("first parse = %v %v", f, ok)
+	}
+	if n := testing.AllocsPerRun(50, func() { jobProgress(s) }); n != 0 {
+		t.Fatalf("unchanged log re-parsed: %v allocs per call", n)
+	}
+	buf.WriteString("extract  55%\n")
+	if f, _, ok := jobProgress(s); !ok || f != 0.55 {
+		t.Fatalf("after a write = %v %v, want 0.55", f, ok)
+	}
+}

@@ -43,6 +43,10 @@ const (
 	// dockMaxJobRows bounds the strip. It is a glance, not the jobs dialog;
 	// everything older than this is one click away in J.
 	dockMaxJobRows = 60
+	// dockMaxQueuedRows bounds the queued group the same way. A 300-repo
+	// sweep queued 300 rows — ~2,400 widgets rebuilt on every transition —
+	// for a strip that shows a dozen; the rest are counted in the header.
+	dockMaxQueuedRows = 40
 )
 
 type dockPane struct {
@@ -65,6 +69,12 @@ type dockPane struct {
 	rows        []*dockJobRow
 	key         string
 	showDone    bool
+	// entries is the last dockEntries result, valid while the runner's Gen
+	// is entriesGen and the Finished toggle is entriesDone: the tick no longer
+	// copies every retained job each second to learn that nothing moved.
+	entries     []dockEntry
+	entriesGen  uint64
+	entriesDone bool
 
 	// The log pane.
 	logView *gtk.TextView
@@ -87,8 +97,11 @@ type dockPane struct {
 type dockJobRow struct {
 	id     uint64
 	class  string
+	text   string // what status says now, so an unchanged tick writes nothing
 	status *gtk.Label
-	row    *gtk.ListBoxRow
+	// entry is the row's latest entry, read by the lazy tooltip on hover.
+	entry dockEntry
+	row   *gtk.ListBoxRow
 	// prog is the running job's progress bar. It is filled when the job's
 	// output carries a fraction and pulsed when it does not, on the same
 	// tick that repaints the elapsed time.
@@ -274,7 +287,8 @@ func (d *dockPane) dockEntries() []dockEntry {
 		out = append(out, dockEntry{snap: s})
 	}
 
-	out = append(out, dockEntry{header: "Queued", count: len(queued)})
+	qh, queued := queuedGroup(queued)
+	out = append(out, qh)
 	for i, s := range queued {
 		out = append(out, dockEntry{snap: s, pos: i + 1, wait: d.waitReason(s, lanes)})
 	}
@@ -294,6 +308,17 @@ func (d *dockPane) dockEntries() []dockEntry {
 		out = append(out, dockEntry{snap: s})
 	}
 	return out
+}
+
+// queuedGroup is the Queued header and the rows listed under it: at most
+// dockMaxQueuedRows, the rest counted in the header's note.
+func queuedGroup(queued []jobs.Snapshot) (dockEntry, []jobs.Snapshot) {
+	h := dockEntry{header: "Queued", count: len(queued)}
+	if n := len(queued) - dockMaxQueuedRows; n > 0 {
+		h.note = "+" + gfy.Itoa(n) + " more queued — J lists them all"
+		queued = queued[:dockMaxQueuedRows]
+	}
+	return h, queued
 }
 
 // laneUse is how much of each lane is busy — the reason a queued job is still
@@ -421,7 +446,20 @@ func (d *dockPane) reloadJobs() {
 	if d.widget == nil || !d.widget.Visible() {
 		return
 	}
-	d.reloadJobsWith(d.dockEntries())
+	d.reloadJobsWith(d.currentEntries())
+}
+
+// currentEntries is dockEntries, recomputed only when the runner's Gen or the
+// Finished toggle moved since the last call. Gen is read before the snapshot,
+// so a transition racing the read leaves the cache older, never newer, than
+// the gen it is filed under — the next call recomputes.
+func (d *dockPane) currentEntries() []dockEntry {
+	gen := d.a.runner.Gen()
+	if d.entries != nil && gen == d.entriesGen && d.showDone == d.entriesDone {
+		return d.entries
+	}
+	d.entries, d.entriesGen, d.entriesDone = d.dockEntries(), gen, d.showDone
+	return d.entries
 }
 
 // reloadJobsWith is reloadJobs over entries the caller already computed, so
@@ -636,14 +674,22 @@ func (d *dockPane) jobRow(e dockEntry) *gtk.ListBoxRow {
 
 	row := gtk.NewListBoxRow()
 	row.SetChild(box)
-	row.SetTooltipText(dockRowTooltip(e))
 	row.SetActivatable(s.Repo != "")
 	if s.Repo != "" {
 		repo := s.Repo
 		row.ConnectActivate(func() { d.a.selectRepo(repo) })
 	}
 
-	d.rows = append(d.rows, &dockJobRow{id: s.ID, class: class, status: status, row: row, prog: prog})
+	dr := &dockJobRow{id: s.ID, class: class, text: text, status: status, entry: e, row: row, prog: prog}
+	// Built on hover, not every tick: it carries the command line and the
+	// elapsed time, so a tooltip set per tick changed every second and made
+	// GTK re-query it under the pointer.
+	row.SetHasTooltip(true)
+	row.ConnectQueryTooltip(func(x, y int, keyboard bool, tip *gtk.Tooltip) bool {
+		tip.SetText(dockRowTooltip(dr.entry))
+		return true
+	})
+	d.rows = append(d.rows, dr)
 	return row
 }
 
@@ -771,13 +817,14 @@ func (d *dockPane) tickJobs(entries []dockEntry) {
 		// Only the text moves here. A status change moves dockKey and so
 		// rebuilds the row outright, which is what keeps the colour classes
 		// and the spinner correct without this path having to track them.
+		r.entry = e
 		text, class := dockStatus(e)
-		r.status.SetText(text)
+		if text != r.text {
+			r.status.SetText(text)
+			r.text = text
+		}
 		setClass(r.status, &r.class, class)
 		setJobProgress(r.prog, &e.snap)
-		if r.row != nil {
-			r.row.SetTooltipText(dockRowTooltip(e))
-		}
 	}
 }
 
@@ -949,7 +996,7 @@ func (d *dockPane) tick() {
 	case dockPageJobs:
 		// Snapshot rather than Live: the Finished header counts and
 		// summarises the retired jobs even when they are not listed.
-		entries := d.dockEntries()
+		entries := d.currentEntries()
 		d.reloadJobsWith(entries)
 		d.tickJobs(entries)
 	case dockPageLog:

@@ -505,7 +505,18 @@ type Runner struct {
 	// and its send. wg covers only loop(); the per-job goroutines are not in
 	// it and outlive Close, which is exactly who this guards against.
 	emitMu sync.RWMutex
+	// gen moves on every state transition a Snapshot would show — each
+	// non-output event, a lane change, a restore — so a caller that polls can
+	// skip taking a Snapshot when it has not moved. See Gen.
+	gen atomic.Uint64
 }
+
+// Gen is a counter that moves whenever what Snapshot returns may have changed,
+// other than a running job's log (whose own Gen covers that) and its elapsed
+// clock (computed from the snapshot at render time). A once-a-second poller
+// compares it against the last value it saw instead of copying every retained
+// job.
+func (r *Runner) Gen() uint64 { return r.gen.Load() }
 
 // New starts a runner. Close stops it.
 func New(opts Options) *Runner {
@@ -572,6 +583,7 @@ func (r *Runner) SetLanes(free, metered, local int) {
 		r.opts.LocalLanes = local
 	}
 	r.mu.Unlock()
+	r.gen.Add(1) // a lane's size is part of every queued job's wait reason
 	r.kick()
 }
 
@@ -767,6 +779,7 @@ func (r *Runner) Restore(js []*Job) int {
 		r.queue = append(r.queue, j)
 	}
 	r.mu.Unlock()
+	r.gen.Add(1)
 	r.kick()
 	return n
 }
@@ -1255,6 +1268,9 @@ func (r *Runner) emit(ev Event) {
 	// Read-locked, so any number of jobs emit concurrently as before and only
 	// Close is exclusive. The check has to happen inside the lock: outside it
 	// it is a stale answer by the time the send runs.
+	if !ev.Output {
+		r.gen.Add(1)
+	}
 	r.emitMu.RLock()
 	defer r.emitMu.RUnlock()
 	if r.closed.Load() {

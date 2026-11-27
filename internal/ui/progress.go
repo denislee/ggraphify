@@ -4,10 +4,12 @@ import (
 	"regexp"
 	"strconv"
 	"strings"
+	"sync"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"github.com/dns/ggraphify/internal/jobs"
+	"github.com/dns/ggraphify/internal/ringbuf"
 )
 
 // Progress is read out of a job's own stdout rather than reported by the
@@ -36,20 +38,56 @@ var (
 // jobProgress returns how far along a job is, as a fraction in [0,1] and as
 // the short text the row shows beside it. ok is false when the log says
 // nothing a fraction can be read out of — the caller pulses in that case.
+//
+// The answer is memoised per log buffer on its generation: the board, the dock
+// (three times per row), the jobs dialog and the activity popover all ask the
+// same question of the same job every second, and the log only moves when the
+// job writes.
 func jobProgress(s *jobs.Snapshot) (frac float64, text string, ok bool) {
 	if s == nil || s.Log == nil || s.Status != jobs.Running {
 		return 0, "", false
 	}
+	gen := s.Log.Gen()
+	progressMu.Lock()
+	m, hit := progressMemo[s.Log]
+	progressMu.Unlock()
+	if hit && m.gen == gen {
+		return m.frac, m.text, m.ok
+	}
+	m = progressEntry{gen: gen}
 	lines := strings.Split(s.Log.Tail(progressLines), "\n")
 	// Newest first: the most recent line that carries a number wins, so a
 	// stale figure further up the log cannot outrank a fresh one.
 	for i := len(lines) - 1; i >= 0; i-- {
 		if f, t, found := parseProgress(lines[i]); found {
-			return f, t, true
+			m.frac, m.text, m.ok = f, t, true
+			break
 		}
 	}
-	return 0, "", false
+	progressMu.Lock()
+	if len(progressMemo) >= progressMemoMax {
+		clear(progressMemo) // retired jobs' buffers; the running few refill it
+	}
+	progressMemo[s.Log] = m
+	progressMu.Unlock()
+	return m.frac, m.text, m.ok
 }
+
+// progressEntry is one memoised jobProgress answer, valid while the buffer's
+// generation is still gen.
+type progressEntry struct {
+	gen  uint64
+	frac float64
+	text string
+	ok   bool
+}
+
+const progressMemoMax = 256
+
+var (
+	progressMu   sync.Mutex
+	progressMemo = map[*ringbuf.Buf]progressEntry{}
+)
 
 // parseProgress reads a fraction out of one line of output. A percentage wins
 // over a ratio: a line that carries both ("[3/17] 18%") is reporting the same

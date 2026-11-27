@@ -2,6 +2,7 @@ package ui
 
 import (
 	"strings"
+	"time"
 	"unsafe"
 
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
@@ -470,7 +471,7 @@ func (a *App) addColumn(spec colSpec, width int) *gtk.ColumnViewColumn {
 	// scan's slice — the path is what survives, and the row is looked up again
 	// through it. A cell whose row has left the board is left alone: it is
 	// about to be unbound by the splice that removed it.
-	a.repaints = append(a.repaints, func() {
+	a.repaints = append(a.repaints, colRepaint{id: spec.ID, f: func() {
 		for _, c := range cells {
 			if c == nil || c.path == "" || c.label == nil {
 				continue
@@ -486,7 +487,7 @@ func (a *App) addColumn(spec colSpec, width int) *gtk.ColumnViewColumn {
 			}
 			setClass(c.label, &c.class, class)
 		}
-	})
+	}})
 
 	col := gtk.NewColumnViewColumn(spec.Title, &factory.ListItemFactory)
 	col.SetID(spec.ID)
@@ -650,9 +651,44 @@ func (a *App) resortJobs() {
 // There are about as many realised cells as visible rows, so repainting them
 // directly is both cheaper and quieter.
 func (a *App) repaintRows() {
-	for _, repaint := range a.repaints {
-		repaint()
+	for _, rp := range a.repaints {
+		rp.f()
 	}
+}
+
+// colRepaint is one column's out-of-band repaint, by column id.
+type colRepaint struct {
+	id string
+	f  func()
+}
+
+// tickRepaint is the one-second tick's share of repaintRows: only the columns
+// whose text moves with the clock rather than with a scan or a job event —
+// both of which repaint everything themselves (setRows, flushJobs). The rest
+// were fourteen renders per realised cell per second to write the same words.
+func (a *App) tickRepaint() {
+	_, running := a.runner.Active()
+	minute := time.Now().Unix() / 60
+	moved := minute != a.tickMinute
+	a.tickMinute = minute
+	for _, rp := range a.repaints {
+		if tickLive(rp.id, running > 0, moved) {
+			rp.f()
+		}
+	}
+}
+
+// tickLive reports whether the tick repaints column id: the Job cell's
+// elapsed clock each second while a job runs, and the columns that print an
+// age (Built; Job's "ago") once a minute.
+func tickLive(id string, running, minuteMoved bool) bool {
+	switch id {
+	case "job":
+		return running || minuteMoved
+	case "built":
+		return minuteMoved
+	}
+	return false
 }
 
 // resortRows re-sorts the board after a scan replaced the rows underneath it.

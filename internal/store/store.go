@@ -13,6 +13,7 @@
 package store
 
 import (
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -649,6 +650,12 @@ type Store struct {
 
 	timer   *time.Timer
 	saveErr error
+	// written is the digest of the bytes the last successful save renamed
+	// into place (saveMu guards it). A save whose bytes match, onto a file
+	// that is still there, skips the temp file, the fsync and the rename:
+	// most debounced saves — a job list re-set with nothing new, a baseline
+	// re-recorded unchanged — wrote the same 400 KB again.
+	written [sha256.Size]byte
 
 	// saveMu serializes whole saves — snapshot, write, rename — so a debounce
 	// callback already running when Flush is called cannot rename an older
@@ -1190,7 +1197,9 @@ func (s *Store) save() error {
 	snap := s.s
 	snap.Version = Version
 	path := s.path
-	b, err := json.MarshalIndent(snap, "", "  ")
+	// Compact: indenting was 60% more bytes and the larger share of the
+	// time spent holding the read lock the GTK thread's setters wait on.
+	b, err := json.Marshal(snap)
 	s.mu.RUnlock()
 	if err != nil {
 		return err
@@ -1209,6 +1218,12 @@ func (s *Store) save() error {
 		return err
 	}
 	b = append(b, '\n')
+	sum := sha256.Sum256(b)
+	if sum == s.written {
+		if _, err := os.Stat(path); err == nil {
+			return nil
+		}
+	}
 
 	tmp, err := os.CreateTemp(filepath.Dir(path), ".state-*.json")
 	if err != nil {
@@ -1236,7 +1251,11 @@ func (s *Store) save() error {
 	if s.beforeRename != nil {
 		s.beforeRename()
 	}
-	return os.Rename(name, path)
+	if err := os.Rename(name, path); err != nil {
+		return err
+	}
+	s.written = sum
+	return nil
 }
 
 // Flush cancels any pending debounce and writes immediately. The window's

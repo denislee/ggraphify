@@ -75,6 +75,11 @@ type detailPane struct {
 	jobGen   uint64
 	jobID    uint64
 	histBox  *gtk.Box
+	// jobSync appends new log lines instead of re-setting the tail, and
+	// histKey is what the History list was last built for (repo, job, status):
+	// a job's log moving is not a reason to copy the whole store history.
+	jobSync textSync
+	histKey string
 
 	row *board.Row
 	// loadedKey is the identity of what the visible page last loaded — see
@@ -846,31 +851,51 @@ func (d *detailPane) buildJobHistory() gtk.Widgetter {
 	return exp
 }
 
+// reloadJobs repaints the Jobs page — only when it is the page on screen:
+// it is called for every job transition on the board, and rebuilding a log
+// view and a history list nobody is looking at was most of what one cost.
+// Switching to the page goes through reload, which calls this.
 func (d *detailPane) reloadJobs() {
-	if d.row == nil {
+	if d.row == nil || d.stack.VisibleChildName() != "jobs" {
 		return
 	}
 	s := d.a.jobFor(d.row.Path)
 	setPauseButton(d.jobPause, s)
+	hk := d.row.Path
 	if s == nil {
 		d.jobHead.SetText("No job has run against this repository in this session.")
 		d.jobLog.Buffer().SetText("")
+		d.jobSync.reset()
 		d.jobGen, d.jobID = 0, 0
 	} else {
 		d.jobHead.SetText(jobHeadline(s))
+		if s.ID != d.jobID {
+			d.jobSync.reset()
+		}
 		// Tail rather than the whole ring: the buffer is a quarter of a
 		// megabyte and GtkTextView does not enjoy being handed all of it
 		// every second.
-		d.jobLog.Buffer().SetText(s.Log.Tail(400))
+		d.jobSync.update(d.jobLog.Buffer(), s.Log.Tail(400))
 		d.jobGen, d.jobID = s.Log.Gen(), s.ID
 		d.scrollLogToEnd()
+		hk += "|" + gfy.Utoa(s.ID) + "|" + s.Status.String()
 	}
-	d.loadHistory()
+	if hk != d.histKey {
+		d.histKey = hk
+		d.loadHistory()
+	}
 }
 
 func (d *detailPane) scrollLogToEnd() {
 	buf := d.jobLog.Buffer()
-	mark := buf.CreateMark("end", buf.EndIter(), false)
+	// One named mark, moved: creating a fresh one per repaint left a mark
+	// behind on every call.
+	mark := buf.Mark("end")
+	if mark == nil {
+		mark = buf.CreateMark("end", buf.EndIter(), false)
+	} else {
+		buf.MoveMark(mark, buf.EndIter())
+	}
 	d.jobLog.ScrollMarkOnscreen(mark)
 }
 
