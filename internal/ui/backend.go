@@ -79,7 +79,7 @@ func (a *App) showBackendVerdict(eff string, ready bool, why string, alts []gfy.
 	}
 	applog.Errorf("the %s backend is not ready: %s", name, why)
 	a.backendBanner.SetTitle("Metered work cannot run: the " + name + " backend is not ready — " +
-		ellipsize(why, 120))
+		ellipsis(why, 120))
 	switch {
 	case len(alts) > 0:
 		a.backendBanner.SetButtonLabel("Choose a backend")

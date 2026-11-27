@@ -15,11 +15,9 @@ func TestNilViewIsInert(t *testing.T) {
 	var v *View
 	v.LoadURI("file:///tmp/x.html")
 	v.LoadFile("/tmp/x.html")
-	v.Reload()
 
 	zero := &View{}
 	zero.LoadURI("file:///tmp/x.html")
-	zero.Reload()
 }
 
 // Regression guard for a crash that shipped once.

@@ -187,6 +187,8 @@ func (a *App) settingsGeneral() *adw.PreferencesPage {
 		s := a.opts.Store.Settings()
 		s.Refresh = int(refresh.Value())
 		a.opts.Store.SetSettings(s)
+		a.opts.Refresh = time.Duration(s.Refresh) * time.Second
+		a.armRescan()
 	})
 	a.pinned(refresh, "refresh")
 	scan.Add(refresh)

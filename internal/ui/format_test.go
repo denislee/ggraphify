@@ -7,6 +7,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"github.com/dns/ggraphify/internal/board"
 	"github.com/dns/ggraphify/internal/discover"
@@ -156,12 +157,20 @@ func TestPluralIsGrammatical(t *testing.T) {
 	}
 }
 
-func TestEllipsize(t *testing.T) {
-	if got := ellipsize("short", 10); got != "short" {
-		t.Errorf("ellipsize = %q", got)
+func TestEllipsis(t *testing.T) {
+	if got := ellipsis("short", 10); got != "short" {
+		t.Errorf("ellipsis = %q", got)
 	}
-	if got := ellipsize("a-very-long-string", 8); got != "a-very-…" {
-		t.Errorf("ellipsize = %q", got)
+	if got := ellipsis("a-very-long-string", 8); got != "a-very-…" {
+		t.Errorf("ellipsis = %q", got)
+	}
+	// W33: an em dash straddling the cut must survive whole.
+	got := ellipsis("abcde — fghij", 7)
+	if !utf8.ValidString(got) || got != "abcde …" {
+		t.Errorf("ellipsis split a rune: %q", got)
+	}
+	if got := ellipsis("ab—cdefghij", 4); got != "ab—…" {
+		t.Errorf("ellipsis = %q", got)
 	}
 }
 

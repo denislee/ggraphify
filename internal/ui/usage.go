@@ -1430,16 +1430,7 @@ func maxInt(a, b int) int {
 	return b
 }
 
-func ellipsis(s string, n int) string {
-	r := []rune(s)
-	if len(r) <= n {
-		return s
-	}
-	if n <= 1 {
-		return string(r[:n])
-	}
-	return string(r[:n-1]) + "…"
-}
+
 
 // shortCount is the compact form big token counts are read in.
 func shortCount(n int64) string {

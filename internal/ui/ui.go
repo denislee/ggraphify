@@ -377,7 +377,7 @@ type App struct {
 	// See proxyquit.go.
 	quitConfirmed bool
 
-	tickID coreglib.SourceHandle
+	rescanTick rescanTimer
 }
 
 // New builds the board.
@@ -646,11 +646,20 @@ func (a *App) saveWindow() {
 // interval. The repaint is nearly free and has to be fast: a running job's
 // elapsed time and its log are what makes the board feel alive.
 func (a *App) startTick() {
-	every := int(a.opts.Refresh / time.Second)
-	if every < 2 {
-		every = 2
-	}
-	coreglib.TimeoutSecondsAdd(uint(every), func() bool {
+	a.rescanTick.add = func(sec uint, f func() bool) coreglib.SourceHandle { return coreglib.TimeoutSecondsAdd(sec, f) }
+	a.rescanTick.remove = func(h coreglib.SourceHandle) { coreglib.SourceRemove(h) }
+	a.armRescan()
+	coreglib.TimeoutAdd(1000, func() bool {
+		a.tick()
+		return true
+	})
+}
+
+// armRescan (re)arms the periodic rescan on a.opts.Refresh. The settings row
+// calls it after a change, so a new interval applies now rather than at the
+// next launch.
+func (a *App) armRescan() {
+	a.rescanTick.set(a.opts.Refresh, func() bool {
 		a.refresh(false)
 		// The usage rollup rides the same interval. After the first read it
 		// is a few milliseconds of stat calls, and it is what keeps the usage
@@ -658,10 +667,39 @@ func (a *App) startTick() {
 		a.refreshUsage()
 		return true
 	})
-	a.tickID = coreglib.TimeoutAdd(1000, func() bool {
-		a.tick()
-		return true
-	})
+}
+
+// rescanTimer owns the one periodic rescan source. add and remove are the
+// glib calls, a seam so a test can see what is armed without a main loop.
+type rescanTimer struct {
+	id     coreglib.SourceHandle
+	every  uint
+	armed  bool
+	add    func(uint, func() bool) coreglib.SourceHandle
+	remove func(coreglib.SourceHandle)
+}
+
+// rescanEvery is the timer period for an interval: whole seconds, never under
+// two.
+func rescanEvery(d time.Duration) uint {
+	every := int(d / time.Second)
+	if every < 2 {
+		every = 2
+	}
+	return uint(every)
+}
+
+// set arms f every d, replacing the armed source when the period moved and
+// leaving it alone when it did not.
+func (t *rescanTimer) set(d time.Duration, f func() bool) {
+	every := rescanEvery(d)
+	if t.armed && t.every == every {
+		return
+	}
+	if t.armed {
+		t.remove(t.id)
+	}
+	t.id, t.every, t.armed = t.add(every, f), every, true
 }
 
 // tick is the once-a-second repaint: elapsed times, the status bar, and the
@@ -1227,7 +1265,7 @@ func (a *App) onJobEvent(ev jobs.Event) {
 		line := gfy.FirstErrorLine(s.Log.String())
 		applog.Errorf("job %d failed (exit %d): %s — %s", s.ID, s.Exit, s.Command(), firstNonEmpty(line, s.Err))
 		if line != "" {
-			a.toastf("%s failed: %s", s.Label, ellipsize(line, 90))
+			a.toastf("%s failed: %s", s.Label, ellipsis(line, 90))
 		} else {
 			a.toastf("%s failed (exit %d)", s.Label, s.Exit)
 		}

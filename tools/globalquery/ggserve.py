@@ -34,10 +34,10 @@ from urllib.parse import parse_qs, urlparse
 
 import networkx as nx
 from graphify.serve import (
-    _find_node,
+    _find_node_tiers,
     _query_graph_text,
+    _search_tokens,
     _shortest_path_text,
-    find_node_ambiguity,
 )
 
 # String values repeated across hundreds of thousands of records: one shared
@@ -47,7 +47,7 @@ _INTERN_KEYS = (
     "community_name", "source_file",
 )
 # Attributes no ggserve output path reads (graphify's _subgraph_to_text,
-# _shortest_path_text, _find_node and the scorers never touch them).
+# _shortest_path_text, _find_node_tiers and the scorers never touch them).
 _DROP_KEYS = ("_origin", "local_id")
 # graphify.export's defaults: a confidence_score equal to these carries nothing.
 _CONFIDENCE_SCORE_DEFAULTS = {"EXTRACTED": 1.0, "INFERRED": 0.55, "AMBIGUOUS": 0.2}
@@ -234,7 +234,7 @@ def load(graph_path, manifest_path):
 
     # Warm graphify's lazy search index here, off the query lock, so the first
     # explain after a (re)load is not the one that pays for building it.
-    _find_node(G, "warmup")
+    _find_node_tiers(G, "warmup")
 
     stats = {
         "nodes": G.number_of_nodes(),
@@ -283,8 +283,22 @@ class State:
         _trim_memory()
 
 
-def reloader_loop(state: State, poll: float, settle: float) -> None:
-    """Initial load, then poll for changes and swap in a fresh copy."""
+RETRY_MAX = 3600.0
+
+
+def _backoff(failures: int, poll: float) -> float:
+    """Wait before retrying a load of an unchanged file: poll, doubling, capped."""
+    return min(RETRY_MAX, poll * (2 ** max(0, failures - 1)))
+
+
+def reloader_loop(state: State, poll: float, settle: float, stop=None) -> None:
+    """Initial load, then poll for changes and swap in a fresh copy.
+
+    A load that fails is not retried while the file keeps the key it failed
+    on, beyond an exponential backoff: re-parsing a corrupt multi-GB graph
+    every poll cost ~1 GB peak and ~10 s of CPU per 25 s, indefinitely.
+    """
+    failures = 0
     while True:
         # Key taken BEFORE the load: a write that lands mid-load must still
         # read as a change on the next tick.
@@ -292,21 +306,25 @@ def reloader_loop(state: State, poll: float, settle: float) -> None:
         try:
             G, stats = load(state.graph_path, state.manifest_path)
         except BaseException as e:  # SystemExit from _load_graph must not kill us
+            failures += 1
             print(f"ggserve: initial load failed: {e}", file=sys.stderr)
-            time.sleep(poll)
+            _wait_change(state.graph_path, key, _backoff(failures, poll), poll)
             continue
         state.install(G, stats, key)
         del G
         _trim_memory()
         break
 
-    while True:
+    failed_key, failed_at, failures = None, 0.0, 0
+    while stop is None or not stop.is_set():
         time.sleep(poll)
         try:
             key = _file_key(state.graph_path)
         except OSError:
             continue
         if key == state.key:
+            continue
+        if key == failed_key and time.monotonic() - failed_at < _backoff(failures, poll):
             continue
 
         # Only reload once the file has stopped changing across the settle window.
@@ -320,17 +338,32 @@ def reloader_loop(state: State, poll: float, settle: float) -> None:
 
         # Release the old graph first: holding it while the new one parses is
         # what doubled peak memory.  A failed reload leaves the service not
-        # ready; the key is unchanged, so the next tick retries the load.
+        # ready, and is retried on backoff until the file changes.
         state.release()
         try:
             G, stats = load(state.graph_path, state.manifest_path)
         except BaseException as e:
+            failures = failures + 1 if settled == failed_key else 1
+            failed_key, failed_at = settled, time.monotonic()
             print(f"ggserve: reload failed: {e}", file=sys.stderr)
             _trim_memory()
             continue
+        failed_key, failures = None, 0
         state.install(G, stats, settled)
         del G
         _trim_memory()
+
+
+def _wait_change(path, key, limit: float, poll: float) -> None:
+    """Sleep up to limit seconds, waking early (per poll) if path's key moves."""
+    deadline = time.monotonic() + limit
+    while True:
+        left = deadline - time.monotonic()
+        if left <= 0:
+            return
+        time.sleep(min(poll, left))
+        if _safe_key(path) != key:
+            return
 
 
 def _safe_key(path):
@@ -357,10 +390,8 @@ def _clamp_int(value, default: int, lo: int, hi: int) -> int:
     return max(lo, min(hi, n))
 
 
-def _edge_line(G, edge_u, edge_v, shown_id, arrow: str) -> str:
-    ed = G.get_edge_data(edge_u, edge_v)
-    if G.is_multigraph() and ed:
-        ed = next(iter(ed.values()))
+def _edge_line(G, ed, shown_id, arrow: str) -> str:
+    # _load_lean always builds a plain nx.Graph, so ed is the edge's own dict.
     rel = (ed or {}).get("relation", "")
     nd = G.nodes.get(shown_id, {})
     label = nd.get("label", shown_id)
@@ -370,12 +401,34 @@ def _edge_line(G, edge_u, edge_v, shown_id, arrow: str) -> str:
     )
 
 
+def _rivals(G, tiers) -> list:
+    """graphify's find_node_ambiguity over tiers already computed.
+
+    One representative id per source file when the winning tier spans several
+    files, else []. Inlined so /explain runs graphify's node search once, not
+    twice (the search tokenises every trigram candidate: seconds on the live
+    graph).
+    """
+    for tier in tiers:
+        if not tier:
+            continue
+        by_source: dict = {}
+        for nid in tier:
+            by_source.setdefault(str(G.nodes[nid].get("source_file") or ""), nid)
+        return list(by_source.values()) if len(by_source) > 1 else []
+    return []
+
+
+_EXPLAIN_EDGES = 40
+
+
 def _explain(G, node: str) -> str:
-    ids = _find_node(G, node)
+    tiers = _find_node_tiers(G, node) or ([], [], [], [])
+    ids = [nid for tier in tiers for nid in tier]
     if not ids:
         return f"No node matching '{node}' found."
 
-    rivals = find_node_ambiguity(G, node)
+    rivals = _rivals(G, tiers)
     if rivals:
         out = [f"Ambiguous: '{node}' matches {len(rivals)} nodes in different files."]
         for rid in rivals:
@@ -397,19 +450,22 @@ def _explain(G, node: str) -> str:
 
     # G is undirected; each edge's _src says which way it really points.
     # Outgoing first, then incoming, 40 lines in all.  A self-loop is both.
+    # Collection stops once 40 outgoing are in hand: nothing past them prints.
     outgoing, incoming = [], []
-    for n in G.neighbors(nid):
-        ed = G.get_edge_data(nid, n) or {}
+    adj = G.adj[nid]
+    for n, ed in adj.items():
         if n == nid:
-            outgoing.append(n)
-            incoming.append(n)
+            outgoing.append((n, ed))
+            incoming.append((n, ed))
         elif ed.get("_src", nid) == nid:
-            outgoing.append(n)
+            outgoing.append((n, ed))
         else:
-            incoming.append(n)
-    shown = [(nid, n, "->") for n in outgoing] + [(n, nid, "<-") for n in incoming]
-    for u, v, arrow in shown[:40]:
-        out.append(_edge_line(G, u, v, v if arrow == "->" else u, arrow))
+            incoming.append((n, ed))
+        if len(outgoing) >= _EXPLAIN_EDGES:
+            break
+    shown = [(n, ed, "->") for n, ed in outgoing] + [(n, ed, "<-") for n, ed in incoming]
+    for n, ed, arrow in shown[:_EXPLAIN_EDGES]:
+        out.append(_edge_line(G, ed, n, arrow))
 
     return "\n".join(out) + "\n"
 
@@ -508,7 +564,9 @@ class Handler(BaseHTTPRequestHandler):
 
         if route == "/explain":
             node = _one(qs, "node")
-            if not node:
+            # A node with no word characters ("!!") tokenises to nothing, and
+            # graphify's search answers that with [] rather than four tiers.
+            if not node or not _search_tokens(node):
                 self._send(400, USAGE_EXPLAIN)
                 return
             with state.query_lock:

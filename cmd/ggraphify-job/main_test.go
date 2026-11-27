@@ -12,6 +12,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/dns/ggraphify/internal/gfy"
 	"github.com/dns/ggraphify/internal/jobs"
 )
 
@@ -237,5 +238,27 @@ func TestSIGTERMExitsWith143(t *testing.T) {
 	}
 	if !strings.Contains(errOut, "terminated — cancelling the job") {
 		t.Errorf("stderr does not name the signal:\n%s", errOut)
+	}
+}
+
+// TestNeedsOllamaLeaseSeesGraftDeep pins W5: a graft deep build names local
+// ollama through --base-url, and must still take the lease. A LAN server and a
+// cloud backend must not.
+func TestNeedsOllamaLeaseSeesGraftDeep(t *testing.T) {
+	cases := []struct {
+		name string
+		job  *jobs.Job
+		want bool
+	}{
+		{"graft-deep local", &jobs.Job{Local: true, Argv: []string{"graft", "--base-url", gfy.OllamaBaseURL(), "build", "--deep", "/r"}}, true},
+		{"graphify ollama", &jobs.Job{Local: true, Argv: []string{"graphify", "extract", "/r", "--backend", "ollama"}}, true},
+		{"graft-deep LAN", &jobs.Job{Local: true, Argv: []string{"graft", "--base-url", "http://10.0.0.9:8000/v1", "build", "--deep", "/r"}}, false},
+		{"not local", &jobs.Job{Local: false, Argv: []string{"graphify", "extract", "/r", "--backend", "ollama"}}, false},
+		{"nil", nil, false},
+	}
+	for _, c := range cases {
+		if got := needsOllamaLease(c.job); got != c.want {
+			t.Errorf("%s: needsOllamaLease = %v, want %v", c.name, got, c.want)
+		}
 	}
 }

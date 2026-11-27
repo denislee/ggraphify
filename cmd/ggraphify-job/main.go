@@ -223,7 +223,7 @@ func run() int {
 		// wrong place, and the unprinted tail was lost at retirement.
 		Tee: os.Stdout,
 		LocalLease: func(j *jobs.Job) jobs.Lease {
-			if j == nil || !j.Local || gfy.ArgvBackend(j.Argv) != gfy.OllamaBackend {
+			if !needsOllamaLease(j) {
 				return nil
 			}
 			return auto.Acquire()
@@ -392,4 +392,13 @@ func publishIndex(spec discover.OutSpec, repo string) {
 		return
 	}
 	fmt.Fprintln(os.Stderr, "# knowledge index updated:", knowledge.Path(base))
+}
+
+// needsOllamaLease reports whether a job will talk to this machine's ollama
+// and so must hold the lease that auto-starts and stops it. ArgvOllama rather
+// than ArgvBackend: a graft deep build names ollama through --base-url, not
+// --backend, the same reason RequireLocalServer and the board's leaseOllama
+// use it.
+func needsOllamaLease(j *jobs.Job) bool {
+	return j != nil && j.Local && gfy.ArgvOllama(j.Argv)
 }

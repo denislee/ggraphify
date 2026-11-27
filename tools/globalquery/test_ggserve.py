@@ -8,6 +8,7 @@ import shutil
 import sys
 import tempfile
 import threading
+import time
 import unittest
 import urllib.error
 import urllib.request
@@ -331,6 +332,148 @@ class LeanLoadTest(unittest.TestCase):
         self.assertEqual(G.get_edge_data("n1", "n7")["confidence_score"], 0.8)
 
         self.assertIs(G.nodes["n2"]["repo"], G.nodes["n3"]["repo"])
+
+
+def _reference_explain(G, node):
+    """The pre-W18 _explain, verbatim in behaviour: two graphify searches."""
+    from graphify.serve import _find_node, find_node_ambiguity
+    ids = _find_node(G, node)
+    if not ids:
+        return f"No node matching '{node}' found."
+    rivals = find_node_ambiguity(G, node)
+    if rivals:
+        out = [f"Ambiguous: '{node}' matches {len(rivals)} nodes in different files."]
+        for rid in rivals:
+            data = G.nodes.get(rid, {})
+            out.append(f"  {data.get('source_file', '')}")
+            out.append(f"    id: {rid}")
+        out.append("Retry with the node id.")
+        return "\n".join(out) + "\n"
+    nid = ids[0]
+    data = G.nodes.get(nid, {})
+    out = [
+        f"Node: {data.get('label', nid)}",
+        f"  ID: {nid}",
+        f"  Source: {data.get('source_file', '')} {data.get('source_location', '')}",
+        f"  Repo: {data.get('repo', '')}",
+        f"  Community: {data.get('community', '')}",
+    ]
+    outgoing, incoming = [], []
+    for n in G.neighbors(nid):
+        ed = G.get_edge_data(nid, n) or {}
+        if n == nid:
+            outgoing.append(n)
+            incoming.append(n)
+        elif ed.get("_src", nid) == nid:
+            outgoing.append(n)
+        else:
+            incoming.append(n)
+    shown = [(nid, n, "->") for n in outgoing] + [(n, nid, "<-") for n in incoming]
+    for u, v, arrow in shown[:40]:
+        shown_id = v if arrow == "->" else u
+        rel = (G.get_edge_data(u, v) or {}).get("relation", "")
+        nd = G.nodes.get(shown_id, {})
+        out.append(
+            f"  {arrow} {rel} {nd.get('label', shown_id)} "
+            f"[{nd.get('source_file', '')} {nd.get('source_location', '')}]"
+        )
+    return "\n".join(out) + "\n"
+
+
+class ExplainAuditTest(unittest.TestCase):
+    """W18 parity, W32 wordless input, W19 failed-reload backoff."""
+
+    def _graph(self):
+        nodes = [
+            {"id": "hub", "label": "Hub", "source_file": "hub.go", "source_location": "L1"},
+            {"id": "m1", "label": "MetricsPort", "source_file": "a/m.go", "source_location": "L3"},
+            {"id": "m2", "label": "MetricsPort", "source_file": "b/m.go", "source_location": "L4"},
+            {"id": "self", "label": "Selfie", "source_file": "s.go", "source_location": "L9"},
+        ]
+        links = [{"source": "self", "target": "self", "relation": "calls"}]
+        for i in range(60):
+            nodes.append({"id": f"o{i}", "label": f"Out{i}", "source_file": f"o{i}.go",
+                          "source_location": f"L{i}"})
+            links.append({"source": "hub", "target": f"o{i}", "relation": "calls"})
+        for i in range(5):
+            nodes.append({"id": f"i{i}", "label": f"In{i}", "source_file": f"i{i}.go",
+                          "source_location": f"L{i}"})
+            links.append({"source": f"i{i}", "target": "hub", "relation": "imports"})
+        links.append({"source": "i0", "target": "m1", "relation": "uses"})
+        graph = {"directed": True, "multigraph": False, "graph": {},
+                 "nodes": nodes, "links": links}
+        tmp = tempfile.TemporaryDirectory(prefix="ggserve-explain-")
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "graph.json")
+        with open(path, "w", encoding="utf-8") as fh:
+            json.dump(graph, fh)
+        return ggserve._load_lean(path)
+
+    def test_explain_matches_reference(self):
+        G = self._graph()
+        for q in ["Hub", "hub", "MetricsPort", "m1", "Out1", "Out", "In0", "In",
+                  "Selfie", "nothing-here", "o5", "Metrics"]:
+            with self.subTest(q=q):
+                self.assertEqual(ggserve._explain(G, q), _reference_explain(G, q))
+
+    def test_explain_wordless_is_usage(self):
+        G = self._graph()
+        # The function itself must not raise on a wordless node...
+        self.assertIn("No node matching", ggserve._explain(G, "!!"))
+        # ...and the route answers 400 usage, not 500.
+        state = ggserve.State("/nonexistent", "/nonexistent")
+        state.install(G, {}, None)
+        httpd = ggserve.make_server(state, "127.0.0.1", 0)
+        t = threading.Thread(target=httpd.serve_forever, daemon=True)
+        t.start()
+        self.addCleanup(lambda: (httpd.shutdown(), httpd.server_close()))
+        url = f"http://127.0.0.1:{httpd.server_address[1]}/explain?node=!!"
+        with self.assertRaises(urllib.error.HTTPError) as cm:
+            urllib.request.urlopen(url, timeout=10)
+        self.assertEqual(cm.exception.code, 400)
+        self.assertTrue(cm.exception.read().decode().startswith("usage:"))
+
+    def test_failed_reload_backs_off(self):
+        from unittest import mock
+        tmp = tempfile.TemporaryDirectory(prefix="ggserve-reload-")
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "g.json")
+        with open(path, "w") as fh:
+            fh.write("good")
+        calls = []
+
+        def fake_load(gp, mp):
+            with open(gp) as fh:
+                body = fh.read()
+            calls.append(body)
+            if body.startswith("bad"):
+                raise ValueError("corrupt")
+            return object(), {"body": body}
+
+        state = ggserve.State(path, "/nonexistent")
+        stop = threading.Event()
+        with mock.patch.object(ggserve, "load", fake_load), \
+                mock.patch.object(ggserve, "_trim_memory", lambda: None):
+            t = threading.Thread(target=ggserve.reloader_loop,
+                                 args=(state, 0.01, 0.0, stop), daemon=True)
+            t.start()
+            time.sleep(0.1)
+            with open(path, "w") as fh:
+                fh.write("bad-1")
+            time.sleep(1.0)
+            bad = [c for c in calls if c == "bad-1"]
+            # ~100 polls in that second; doubling backoff allows only a handful.
+            self.assertGreaterEqual(len(bad), 1)
+            self.assertLessEqual(len(bad), 8, f"{len(bad)} loads of an unchanged corrupt file")
+            with open(path, "w") as fh:
+                fh.write("good-2")
+            deadline = time.time() + 2
+            while time.time() < deadline and state.stats.get("body") != "good-2":
+                time.sleep(0.01)
+            stop.set()
+            t.join(timeout=2)
+        self.assertEqual(state.stats.get("body"), "good-2")
+        self.assertTrue(state.ready)
 
 
 if __name__ == "__main__":

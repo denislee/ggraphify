@@ -514,15 +514,21 @@ func escapeMarkup(s string) string {
 	).Replace(s)
 }
 
-// ellipsize keeps a label from forcing a column wider than its share.
-func ellipsize(s string, n int) string {
-	if len(s) <= n {
+// ellipsis keeps a label to n runes, the last one an "…" when it was cut. By
+// rune, not byte: the error text it shortens is full of em dashes, and a byte
+// cut split them into invalid UTF-8.
+func ellipsis(s string, n int) string {
+	if len(s) <= n { // bytes ≥ runes: short strings skip the conversion
 		return s
 	}
-	if n < 2 {
-		return s[:n]
+	r := []rune(s)
+	if len(r) <= n {
+		return s
 	}
-	return s[:n-1] + "…"
+	if n <= 1 {
+		return string(r[:n])
+	}
+	return string(r[:n-1]) + "…"
 }
 
 // plural is the smallest possible English-correctness helper: the confirm

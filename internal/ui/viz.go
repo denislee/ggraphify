@@ -3,6 +3,7 @@ package ui
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -43,7 +44,7 @@ type vizPage struct {
 	fallback *adw.StatusPage
 
 	row    *board.Row
-	loaded string // the file currently displayed, so a re-show is free
+	loaded string // vizKey of the file displayed, so a re-show of the same bytes is free
 	target int
 }
 
@@ -177,9 +178,12 @@ func (v *vizPage) show(r *board.Row) {
 	if v.holder.Child() != v.view.Widget() {
 		v.holder.SetChild(v.view.Widget())
 	}
-	if v.loaded != p {
+	// Keyed on the file's identity, not its path: a Regenerate rewrites
+	// graph.html in place, and a path-only key kept showing the old document
+	// until the page was left.
+	if key := vizKey(p, fi); v.loaded != key {
 		v.view.LoadFile(p)
-		v.loaded = p
+		v.loaded = key
 	}
 }
 
@@ -203,4 +207,10 @@ func (v *vizPage) openExternal() {
 	if err := open.Path(p); err != nil {
 		v.a.toastf("open: %v", err)
 	}
+}
+
+// vizKey is the identity of a visualization file for the reload decision:
+// path, size and mtime, as statKey has it, from a stat the caller already did.
+func vizKey(p string, fi os.FileInfo) string {
+	return p + "|" + strconv.FormatInt(fi.Size(), 10) + "|" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
 }

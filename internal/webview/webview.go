@@ -20,13 +20,11 @@ package webview
 // The three symbols the Visualize page needs, resolved at run time.
 typedef GtkWidget *(*webkit_web_view_new_fn)(void);
 typedef void (*webkit_web_view_load_uri_fn)(GtkWidget *, const char *);
-typedef void (*webkit_web_view_reload_fn)(GtkWidget *);
 typedef const char *(*webkit_get_version_fn)(void);
 
 static void *wk_handle = NULL;
 static webkit_web_view_new_fn wk_new = NULL;
 static webkit_web_view_load_uri_fn wk_load = NULL;
-static webkit_web_view_reload_fn wk_reload = NULL;
 
 // ggraphify_webkit_open dlopens the library and resolves the symbols. It is
 // idempotent and returns 1 on success.
@@ -50,7 +48,6 @@ static int ggraphify_webkit_open(void) {
 	if (!wk_handle) return 0;
 	wk_new = (webkit_web_view_new_fn)dlsym(wk_handle, "webkit_web_view_new");
 	wk_load = (webkit_web_view_load_uri_fn)dlsym(wk_handle, "webkit_web_view_load_uri");
-	wk_reload = (webkit_web_view_reload_fn)dlsym(wk_handle, "webkit_web_view_reload");
 	if (!wk_new || !wk_load) {
 		dlclose(wk_handle);
 		wk_handle = NULL;
@@ -68,9 +65,6 @@ static void ggraphify_webkit_load(GtkWidget *w, const char *uri) {
 	if (wk_load && w) wk_load(w, uri);
 }
 
-static void ggraphify_webkit_reload(GtkWidget *w) {
-	if (wk_reload && w) wk_reload(w);
-}
 */
 import "C"
 
@@ -161,11 +155,3 @@ func (v *View) LoadURI(uri string) {
 	C.ggraphify_webkit_load(v.native, c)
 }
 
-// Reload re-fetches the current page, which is what the Visualize page does
-// after a regenerate job finishes.
-func (v *View) Reload() {
-	if v == nil || v.native == nil {
-		return
-	}
-	C.ggraphify_webkit_reload(v.native)
-}
