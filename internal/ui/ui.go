@@ -386,6 +386,9 @@ type App struct {
 	// A 300-repo sweep is ~900 transitions; see flushJobs.
 	jobsFlush   coalescer
 	persistSoon coalescer
+	// usageAccts is the Claude logins the last usage refresh read, resolved
+	// on its worker. See usageAccounts.
+	usageAccts []usage.Account
 }
 
 // New builds the board.

@@ -62,6 +62,7 @@ type Entry struct {
 	Time  time.Time
 	Level Level
 	Msg   string
+	seq   uint64 // the log's gen when this entry was added; see TextSince
 }
 
 // String renders an entry the way both the pane and the clipboard show it.
@@ -77,6 +78,9 @@ type Log struct {
 	gen     uint64
 	dropped int
 	mirror  io.Writer
+	// cutGen is gen at the last eviction or Clear: a render taken before it
+	// no longer has the retained text as its prefix, so TextSince refuses.
+	cutGen uint64
 }
 
 // New returns a log retaining at most max entries. A non-positive max uses
@@ -129,6 +133,8 @@ func clip(msg string) string {
 func (l *Log) Add(level Level, msg string) {
 	e := Entry{Time: time.Now(), Level: level, Msg: clip(strings.TrimRight(msg, "\n"))}
 	l.mu.Lock()
+	l.gen++
+	e.seq = l.gen
 	l.entries = append(l.entries, e)
 	if len(l.entries) > l.max {
 		// Drop the oldest quarter rather than one per write: a slice shifted
@@ -140,8 +146,8 @@ func (l *Log) Add(level Level, msg string) {
 		}
 		l.dropped += cut
 		l.entries = append(l.entries[:0], l.entries[cut:]...)
+		l.cutGen = l.gen
 	}
-	l.gen++
 	w := l.mirror
 	l.mu.Unlock()
 
@@ -271,6 +277,13 @@ func (l *Log) Text() string { return l.TextFrom(Debug) }
 // hidden entries are still there — turning the pane's verbose switch on, or
 // copying, brings them back.
 func (l *Log) TextFrom(min Level) string {
+	s, _ := l.TextFromGen(min)
+	return s
+}
+
+// TextFromGen is TextFrom plus the generation it was rendered at, taken under
+// the same lock, for a caller that will continue with TextSince.
+func (l *Log) TextFromGen(min Level) (string, uint64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var b strings.Builder
@@ -284,7 +297,35 @@ func (l *Log) TextFrom(min Level) string {
 		b.WriteString(e.String())
 		b.WriteByte('\n')
 	}
-	return b.String()
+	return b.String(), l.gen
+}
+
+// TextSince is what TextFrom(min) has gained since generation after: the
+// entries added since, rendered the same way, so a pane that drew TextFrom at
+// after can append them instead of re-formatting all ≤2,000 entries. ok is
+// false when that is not possible — an eviction or a Clear since after moved
+// the text's front — and the caller redraws with TextFrom.
+func (l *Log) TextSince(after uint64, min Level) (text string, gen uint64, ok bool) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if after < l.cutGen || after > l.gen {
+		return "", l.gen, false
+	}
+	// Entries are in seq order; find the first one past after from the end,
+	// since a tick's delta is a handful of entries at most.
+	i := len(l.entries)
+	for i > 0 && l.entries[i-1].seq > after {
+		i--
+	}
+	var b strings.Builder
+	for _, e := range l.entries[i:] {
+		if e.Level < min {
+			continue
+		}
+		b.WriteString(e.String())
+		b.WriteByte('\n')
+	}
+	return b.String(), l.gen, true
 }
 
 // Clear empties the log, keeping the generation counter moving so a pane
@@ -294,6 +335,7 @@ func (l *Log) Clear() {
 	l.entries = nil
 	l.dropped = 0
 	l.gen++
+	l.cutGen = l.gen
 	l.mu.Unlock()
 }
 

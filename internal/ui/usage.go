@@ -67,7 +67,7 @@ func (a *App) refreshUsage() {
 	}
 	a.usageBusy = true
 
-	accounts := a.usageAccounts()
+	sel := a.claudeAccountSetting()
 	// The paths only, read under the lock: two allRows copies of the whole
 	// board to collect one string per row was the old cost of this.
 	a.mu.RLock()
@@ -80,6 +80,9 @@ func (a *App) refreshUsage() {
 	path := a.usagePath
 
 	go func() {
+		// Off the main thread: listing the accounts is a ReadDir of $HOME and
+		// a few stats per login, every 2 s with Watch on.
+		accounts := usageAccountsFor(sel)
 		t0 := time.Now()
 		err := idx.Update(context.Background(), usage.Options{Accounts: accounts, Repos: repos})
 		_, scanned := idx.LastUpdate()
@@ -88,6 +91,7 @@ func (a *App) refreshUsage() {
 		}
 		coreglib.IdleAdd(func() {
 			a.usageBusy = false
+			a.usageAccts = accounts
 			if err != nil {
 				applog.Errorf("usage scan: %v", err)
 				return
@@ -209,12 +213,28 @@ func sameUses(old, next map[string]usage.RepoUse) bool {
 // a fact about the machine and not about the account the board happens to be
 // configured to run jobs as. A directory that is selected in settings but no
 // longer exists is skipped rather than reported: there is nothing to read.
+//
+// The last refresh's answer when there is one: refreshUsage resolves it on its
+// worker, and the footer and the report read it from here instead of listing
+// $HOME again on the main thread.
 func (a *App) usageAccounts() []usage.Account {
-	sel := ""
-	if a.opts.Store != nil {
-		sel = a.opts.Store.Settings().ClaudeAccount
+	if a.usageAccts != nil {
+		return a.usageAccts
 	}
-	var out []usage.Account
+	return usageAccountsFor(a.claudeAccountSetting())
+}
+
+// claudeAccountSetting is the configured Claude login, or "". Main thread.
+func (a *App) claudeAccountSetting() string {
+	if a.opts.Store == nil {
+		return ""
+	}
+	return a.opts.Store.Settings().ClaudeAccount
+}
+
+// usageAccountsFor lists the logins for a selected one. Any goroutine.
+func usageAccountsFor(sel string) []usage.Account {
+	out := []usage.Account{} // non-nil: "resolved, none" is not "not resolved"
 	for _, c := range gfy.ClaudeAccounts(sel) {
 		if c.Missing || c.Dir == "" {
 			continue

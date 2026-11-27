@@ -80,10 +80,6 @@ type dockPane struct {
 	logView *gtk.TextView
 	logSW   *gtk.ScrolledWindow
 	logGen  uint64
-	// logSync appends new entries to the pane instead of re-setting up to
-	// 2,000 of them per generation; a level switch, an eviction or a Clear
-	// changes the text's front and falls back to a full redraw on its own.
-	logSync textSync
 	follow  bool
 	// verbose shows the debug level too, which in practice means GTK's own
 	// narration. Off by default and remembered for the session only: it is a
@@ -951,11 +947,24 @@ func (d *dockPane) renderLog(force bool) {
 	if gen == d.logGen && !force {
 		return
 	}
-	d.logGen = gen
-	if force {
-		d.logSync.reset()
+	buf := d.logView.Buffer()
+	// Append what arrived since the last render, formatting only those
+	// entries; a forced render (a level switch, the page appearing) or an
+	// eviction or Clear in between redraws everything once.
+	delta, now, ok := "", gen, false
+	if !force {
+		delta, now, ok = applog.Default.TextSince(d.logGen, d.logLevel())
 	}
-	d.logSync.update(d.logView.Buffer(), applog.Default.TextFrom(d.logLevel()))
+	if ok {
+		if delta != "" {
+			buf.Insert(buf.EndIter(), delta)
+		}
+	} else {
+		var text string
+		text, now = applog.Default.TextFromGen(d.logLevel())
+		buf.SetText(text)
+	}
+	d.logGen = now
 	if d.follow {
 		d.scrollLogToEnd()
 	}
