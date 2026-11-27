@@ -39,6 +39,13 @@ type ignoreRule struct {
 	// anchored pattern never matched at the root, and the whole of a
 	// gitignored `.pub-cache/` — 23 000 files — read as drift graphify forgot.
 	anyDepth bool
+
+	// Precomputed at parse time, because match runs once per rule per
+	// ancestor .gitignore per walked path — 77% of a drift walk's CPU on a
+	// 94k-file checkout when each call split, joined and re-globbed.
+	prefix  string // pattern + "/": an ignored directory swallows its contents
+	glob    string // pattern with "**" degraded to "*" (see matchName)
+	literal bool   // no glob metacharacters: compare with == instead of path.Match
 }
 
 // loadGitIgnore reads repo/.gitignore. A missing or unreadable file yields an
@@ -98,67 +105,70 @@ func parseIgnoreLine(line string) (ignoreRule, bool) {
 		return ignoreRule{}, false
 	}
 	r.pattern = s
+	r.prefix = s + "/"
+	r.glob = strings.ReplaceAll(s, "**", "*")
+	r.literal = !strings.ContainsAny(s, `*?[\`)
 	return r, true
 }
 
-// Match reports whether git would ignore rel — a slash-separated path relative
-// to the repository root. Later rules win, which is how a "!" line re-admits
-// something an earlier line ignored.
-func (g *gitIgnore) Match(rel string, isDir bool) bool {
-	if g == nil || len(g.rules) == 0 {
-		return false
-	}
-	ignored := false
-	for _, r := range g.rules {
-		if r.dirOnly && !isDir {
-			continue
-		}
-		if r.match(rel) {
-			ignored = !r.negate
-		}
-	}
-	return ignored
-}
-
-func (r ignoreRule) match(rel string) bool {
+// match iterates the path's segment boundaries by index and slices rel
+// rather than splitting and re-joining it: the walk asks this for every file,
+// and the old Split/Join was most of a drift walk's allocations.
+func (r *ignoreRule) match(rel string) bool {
 	if r.anyDepth {
 		// Every suffix of the path, so "**/a/b" matches "a/b" and "x/a/b",
 		// and the directory-swallowing prefix rule applies at each depth.
-		segs := strings.Split(rel, "/")
-		for i := range segs {
-			rest := strings.Join(segs[i:], "/")
-			if matchPath(r.pattern, rest) || strings.HasPrefix(rest, r.pattern+"/") {
+		for rest := rel; ; {
+			if r.matchName(rest) || strings.HasPrefix(rest, r.prefix) {
 				return true
 			}
+			i := strings.IndexByte(rest, '/')
+			if i < 0 {
+				return false
+			}
+			rest = rest[i+1:]
 		}
-		return false
 	}
 	if r.anchored {
-		if matchPath(r.pattern, rel) {
+		if r.matchName(rel) {
 			return true
 		}
 		// An ignored directory ignores everything under it, and the walk asks
 		// about files too: "/graft/" has to swallow "graft/cards/x.md".
-		return strings.HasPrefix(rel, r.pattern+"/")
+		return strings.HasPrefix(rel, r.prefix)
 	}
 	// Unanchored: the pattern applies to every path component, so both
 	// "node_modules" and "a/node_modules/b.js" are matched by "node_modules".
-	for _, seg := range strings.Split(rel, "/") {
-		if matchPath(r.pattern, seg) {
+	if r.literal && !strings.Contains(rel, r.pattern) {
+		return false // no component can equal a string the path does not contain
+	}
+	for rest := rel; ; {
+		i := strings.IndexByte(rest, '/')
+		seg := rest
+		if i >= 0 {
+			seg = rest[:i]
+		}
+		if r.matchName(seg) {
 			return true
 		}
+		if i < 0 {
+			return false
+		}
+		rest = rest[i+1:]
 	}
-	return false
 }
 
-// matchPath is path.Match with "**" degraded to "*". path.Match's "*" does not
-// cross a "/", which is the right behaviour for every other pattern; treating
-// "**" as an ordinary "*" over-matches slightly less often than ignoring the
-// rule entirely, and both are safe here — a wrong answer costs a phantom drift
-// count, not a wrong command.
-func matchPath(pattern, name string) bool {
-	pattern = strings.ReplaceAll(pattern, "**", "*")
-	ok, err := path.Match(pattern, name)
+// matchName is path.Match with "**" degraded to "*", or a plain comparison for
+// a literal pattern. path.Match's "*" does not cross a "/", which is the right
+// behaviour for every other pattern; treating "**" as an ordinary "*"
+// over-matches slightly less often than ignoring the rule entirely, and both
+// are safe here — a wrong answer costs a phantom drift count, not a wrong
+// command.
+func (r *ignoreRule) matchName(name string) bool {
+	if r.literal {
+		return name == r.pattern
+	}
+	ok, err := path.Match(r.glob, name)
 	return err == nil && ok
 }
 
@@ -220,11 +230,13 @@ func (t *ignoreTree) Match(rel string, isDir bool) bool {
 	if v, ok := t.at("").verdict(rel, isDir); ok {
 		ignored = v
 	}
-	segs := strings.Split(rel, "/")
-	for i := 1; i < len(segs); i++ {
-		dir := strings.Join(segs[:i], "/")
-		sub := strings.Join(segs[i:], "/")
-		if v, ok := t.at(dir).verdict(sub, isDir); ok {
+	// Each "/" splits rel into an ancestor directory and the path below it,
+	// as slices of rel: no per-path Split and Join.
+	for i := 0; i < len(rel); i++ {
+		if rel[i] != '/' {
+			continue
+		}
+		if v, ok := t.at(rel[:i]).verdict(rel[i+1:], isDir); ok {
 			ignored = v
 		}
 	}
@@ -237,7 +249,8 @@ func (g *gitIgnore) verdict(rel string, isDir bool) (ignored, matched bool) {
 	if g == nil || len(g.rules) == 0 {
 		return false, false
 	}
-	for _, r := range g.rules {
+	for i := range g.rules {
+		r := &g.rules[i]
 		if r.dirOnly && !isDir {
 			continue
 		}
