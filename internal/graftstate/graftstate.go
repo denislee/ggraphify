@@ -22,17 +22,22 @@
 package graftstate
 
 import (
+	"bytes"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"io"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
+	"sync"
 	"time"
+	"unsafe"
+
+	"github.com/dns/ggraphify/internal/fsutil"
 )
 
 // State is the row's headline verdict about the graft index.
@@ -239,12 +244,12 @@ func readStatic(opts Options) (static, error) {
 		return static{i: i, final: true}, nil
 	}
 
-	i.HasIndex = exists(filepath.Join(dir, indexFile))
-	i.Deep = exists(filepath.Join(dir, manifestFile))
+	i.HasIndex = fsutil.Exists(filepath.Join(dir, indexFile))
+	i.Deep = fsutil.Exists(filepath.Join(dir, manifestFile))
 
 	wiring := filepath.Join(dir, graphDir, wiringFile)
 	fpPath := newestFingerprint(filepath.Join(dir, cacheDir))
-	if !exists(wiring) && fpPath == "" && !i.HasIndex && !i.Deep {
+	if !fsutil.Exists(wiring) && fpPath == "" && !i.HasIndex && !i.Deep {
 		// A directory called `graft` that carries none of graft's own files is
 		// somebody's source directory that happens to share the name, not an
 		// index this board may call broken. Reporting it as broken would put
@@ -255,7 +260,7 @@ func readStatic(opts Options) (static, error) {
 		return static{i: i, final: true}, nil
 	}
 	i.Exposed = exposedToGit(opts.Repo, dir)
-	i.SizeBytes = dirSize(dir)
+	i.SizeBytes = fsutil.DirSize(dir)
 
 	wfi, err := os.Stat(wiring)
 	if err != nil || wfi.Size() == 0 {
@@ -327,7 +332,7 @@ func readMeta(path string, i *Index) error {
 		}
 		key, _ := keyTok.(string)
 		if key != "meta" {
-			if err := skipValue(dec); err != nil {
+			if err := fsutil.SkipValue(dec); err != nil {
 				return err
 			}
 			continue
@@ -342,24 +347,6 @@ func readMeta(path string, i *Index) error {
 		}
 		i.Nodes, i.Edges, i.Languages = meta.NodeCount, meta.EdgeCount, meta.Languages
 		return nil // everything after meta is the graph itself
-	}
-	return nil
-}
-
-// skipValue consumes exactly one JSON value, however nested.
-func skipValue(dec *json.Decoder) error {
-	tok, err := dec.Token()
-	if err != nil {
-		return err
-	}
-	if d, ok := tok.(json.Delim); ok && (d == '{' || d == '[') {
-		for dec.More() {
-			if err := skipValue(dec); err != nil {
-				return err
-			}
-		}
-		_, err = dec.Token() // the matching close
-		return err
 	}
 	return nil
 }
@@ -404,7 +391,16 @@ func (f *printField) UnmarshalJSON(b []byte) error {
 
 // UnmarshalJSON decodes graft's [size, mtime, digest] record without the
 // intermediate []any.
+//
+// The common shape — two numbers and a plain string — is parsed by hand: the
+// generic path ran json.Unmarshal once per field, three per record, and a
+// 2,930-record fingerprint was 50 ms and 8.8k allocations re-decoded on every
+// drift TTL. Anything else (escapes, nulls, extra fields) takes that path.
 func (p *print) UnmarshalJSON(b []byte) error {
+	if fast, ok := parsePrint(b); ok {
+		*p = fast
+		return nil
+	}
 	var rec [3]printField
 	if err := json.Unmarshal(b, &rec); err != nil {
 		// Not an array: the old decode failed the whole file here too.
@@ -421,6 +417,67 @@ func (p *print) UnmarshalJSON(b []byte) error {
 		p.digest = rec[2].str
 	}
 	return nil
+}
+
+// parsePrint reads `[size, mtime, "digest"]` with nothing unusual in it — no
+// escape in the digest, both numbers plain — and reports false for anything it
+// does not recognise, so the caller decodes it the general way.
+func parsePrint(b []byte) (print, bool) {
+	i := 0
+	ws := func() {
+		for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
+			i++
+		}
+	}
+	num := func() (float64, bool) {
+		ws()
+		j := i
+		for j < len(b) && (b[j] == '-' || b[j] == '+' || b[j] == '.' || b[j] == 'e' || b[j] == 'E' || (b[j] >= '0' && b[j] <= '9')) {
+			j++
+		}
+		if j == i {
+			return 0, false
+		}
+		f, err := strconv.ParseFloat(unsafe.String(&b[i], j-i), 64)
+		if err != nil {
+			return 0, false
+		}
+		i = j
+		return f, true
+	}
+	sep := func(c byte) bool {
+		ws()
+		if i < len(b) && b[i] == c {
+			i++
+			return true
+		}
+		return false
+	}
+	if !sep('[') {
+		return print{}, false
+	}
+	size, ok := num()
+	if !ok || !sep(',') {
+		return print{}, false
+	}
+	mtime, ok := num()
+	if !ok || !sep(',') || !sep('"') {
+		return print{}, false
+	}
+	j := bytes.IndexByte(b[i:], '"')
+	if j < 0 || bytes.IndexByte(b[i:i+j], '\\') >= 0 {
+		return print{}, false
+	}
+	digest := string(b[i : i+j])
+	i += j + 1
+	if !sep(']') {
+		return print{}, false
+	}
+	ws()
+	if i != len(b) {
+		return print{}, false
+	}
+	return print{size: int64(size), mtime: mtime, digest: digest, whole: true}, true
 }
 
 // readFingerprint reads graft's probe sidecar, already resolved by
@@ -457,6 +514,50 @@ func readFingerprint(path string) (map[string]print, bool) {
 		doc.Files = map[string]print{}
 	}
 	return doc.Files, true
+}
+
+// newestFingerprintMemo is newestFingerprint for dirKey, which runs on every
+// Read, cache hits included: a ReadDir of .cache and an lstat per entry each
+// time, for an answer that only moves when a file is added, removed or renamed
+// there — which moves the directory's mtime. A short TTL covers an in-place
+// rewrite of a second fingerprint file that would change which one is newest
+// without touching the directory.
+func newestFingerprintMemo(cache string) string {
+	fi, err := os.Stat(cache)
+	if err != nil {
+		return ""
+	}
+	mod := fi.ModTime().UnixNano()
+	fpMemo.Lock()
+	m, ok := fpMemo.m[cache]
+	fpMemo.Unlock()
+	if ok && m.dirMod == mod && time.Since(m.at) < fpMemoTTL {
+		return m.path
+	}
+	p := newestFingerprint(cache)
+	fpMemo.Lock()
+	if fpMemo.m == nil || len(fpMemo.m) >= fpMemoMax {
+		fpMemo.m = map[string]fpPick{}
+	}
+	fpMemo.m[cache] = fpPick{dirMod: mod, path: p, at: time.Now()}
+	fpMemo.Unlock()
+	return p
+}
+
+type fpPick struct {
+	dirMod int64
+	path   string
+	at     time.Time
+}
+
+const (
+	fpMemoTTL = 5 * time.Minute
+	fpMemoMax = 4096
+)
+
+var fpMemo struct {
+	sync.Mutex
+	m map[string]fpPick
 }
 
 // newestFingerprint picks the most recently written fingerprint.<stamp>.json.
@@ -558,33 +659,6 @@ func sample(changed, removed []string) []string {
 	add("~", changed)
 	add("−", removed)
 	return out
-}
-
-func exists(path string) bool {
-	_, err := os.Stat(path)
-	return err == nil
-}
-
-// dirSize totals a directory tree, ignoring what it cannot read.
-func dirSize(dir string) int64 {
-	var n int64
-	// The walk's own error is dropped on purpose: every per-entry error is
-	// already swallowed below, so the only thing left for WalkDir to report is
-	// that the root does not exist — and "a tree that is not there totals
-	// zero" is this function's documented answer, not a failure.
-	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil {
-			return nil
-		}
-		if d.IsDir() {
-			return nil
-		}
-		if fi, err := d.Info(); err == nil {
-			n += fi.Size()
-		}
-		return nil
-	})
-	return n
 }
 
 func itoa(n int) string {

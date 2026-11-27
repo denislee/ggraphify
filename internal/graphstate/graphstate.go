@@ -11,11 +11,12 @@ package graphstate
 import (
 	"encoding/json"
 	"errors"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"strings"
 	"time"
+
+	"github.com/dns/ggraphify/internal/fsutil"
 )
 
 // State is the row's headline verdict.
@@ -270,15 +271,15 @@ func readStatic(opts Options) (g Graph, final bool, err error) {
 		return g, true, nil
 	}
 
-	g.HasReport = exists(filepath.Join(out, "GRAPH_REPORT.md"))
-	g.HasHTML = exists(filepath.Join(out, "graph.html"))
-	g.HasTreeHTML = exists(filepath.Join(out, "GRAPH_TREE.html"))
-	g.HasCallflow = exists(filepath.Join(out, "callflow.html"))
-	g.HasWiki = exists(filepath.Join(out, "wiki", "index.md"))
-	g.HasCache = exists(filepath.Join(out, "cache"))
-	g.NeedsUpdate = exists(filepath.Join(out, "needs_update"))
+	g.HasReport = fsutil.Exists(filepath.Join(out, "GRAPH_REPORT.md"))
+	g.HasHTML = fsutil.Exists(filepath.Join(out, "graph.html"))
+	g.HasTreeHTML = fsutil.Exists(filepath.Join(out, "GRAPH_TREE.html"))
+	g.HasCallflow = fsutil.Exists(filepath.Join(out, "callflow.html"))
+	g.HasWiki = fsutil.Exists(filepath.Join(out, "wiki", "index.md"))
+	g.HasCache = fsutil.Exists(filepath.Join(out, "cache"))
+	g.NeedsUpdate = fsutil.Exists(filepath.Join(out, "needs_update"))
 	if !opts.CommitOnly {
-		g.SizeBytes = dirSize(out)
+		g.SizeBytes = fsutil.DirSize(out)
 	}
 
 	gj := filepath.Join(out, "graph.json")
@@ -381,23 +382,11 @@ func finishRead(g Graph, opts Options) Graph {
 	return g
 }
 
-// skipValue consumes exactly one JSON value, however nested.
-func skipValue(dec *json.Decoder) error {
-	tok, err := dec.Token()
-	if err != nil {
-		return err
-	}
-	if d, ok := tok.(json.Delim); ok && (d == '{' || d == '[') {
-		return skipRest(dec)
-	}
-	return nil
-}
-
 // skipRest consumes the remainder of the composite value whose opening
 // delimiter has just been read.
 func skipRest(dec *json.Decoder) error {
 	for dec.More() {
-		if err := skipValue(dec); err != nil {
+		if err := fsutil.SkipValue(dec); err != nil {
 			return err
 		}
 	}
@@ -517,7 +506,7 @@ func countHubNamed(out string, m map[string]labelName) int {
 	)
 	curPath := filepath.Join(out, ".graphify_labels.json.sig")
 	snapPath := filepath.Join(out, LLMLabelSigFile)
-	if exists(curPath) && exists(snapPath) {
+	if fsutil.Exists(curPath) && fsutil.Exists(snapPath) {
 		var curOK, snapOK bool
 		cur, curOK = readSigMap(curPath)
 		if curOK {
@@ -632,7 +621,7 @@ func readAnalysisCommunities(out string) int {
 		}
 		key, _ := keyTok.(string)
 		if key != "communities" {
-			if skipValue(dec) != nil {
+			if fsutil.SkipValue(dec) != nil {
 				return 0
 			}
 			continue
@@ -652,14 +641,14 @@ func readAnalysisCommunities(out string) int {
 				if _, err := dec.Token(); err != nil { // the community id
 					return n
 				}
-				if skipValue(dec) != nil {
+				if fsutil.SkipValue(dec) != nil {
 					return n
 				}
 				n++
 			}
 		case '[':
 			for dec.More() {
-				if skipValue(dec) != nil {
+				if fsutil.SkipValue(dec) != nil {
 					return n
 				}
 				n++
@@ -688,24 +677,6 @@ func isPlaceholder(s string) bool {
 		}
 	}
 	return true
-}
-
-func exists(p string) bool { _, err := os.Stat(p); return err == nil }
-
-// dirSize sums the output directory. It is a plain walk, bounded in practice
-// by graphify's own output, and it is what the Size column shows.
-func dirSize(dir string) int64 {
-	var n int64
-	_ = filepath.WalkDir(dir, func(_ string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() {
-			return nil
-		}
-		if fi, err := d.Info(); err == nil {
-			n += fi.Size()
-		}
-		return nil
-	})
-	return n
 }
 
 func itoa(n int) string {

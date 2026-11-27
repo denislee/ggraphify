@@ -7,32 +7,25 @@ import (
 
 // Prune drops every repository the board no longer tracks — both the derived
 // entry and the invalidation counter that guards an in-flight read. The kept
-// one must survive in both maps.
+// one must survive.
 func TestCachePrune(t *testing.T) {
-	c := &Cache{
-		m: map[string]entry{
-			"/a": {},
-			"/b": {},
-			"/c": {},
-		},
-		gen: map[string]uint64{"/a": 1, "/c": 2},
+	var c Cache
+	c.Invalidate("/a") // gen = 1: the kept counter this prune must not drop
+	c.Invalidate("/c") // gen = 1: a counter the prune must drop
+	for _, repo := range []string{"/a", "/b", "/c"} {
+		_, _, at := c.s.Get(repo)
+		c.s.Put(repo, at, entry{})
 	}
 
 	n := c.Prune(map[string]bool{"/a": true})
 	if n != 2 {
 		t.Errorf("Prune dropped %d entries, want 2", n)
 	}
-	if len(c.m) != 1 || c.m == nil {
-		t.Fatalf("c.m = %v, want only /a", c.m)
+	if !c.s.Has("/a") {
+		t.Error("Prune dropped the kept entry /a")
 	}
-	if _, ok := c.m["/a"]; !ok {
-		t.Errorf("Prune dropped the kept entry: %v", c.m)
-	}
-	if len(c.gen) != 1 {
-		t.Fatalf("c.gen = %v, want only /a", c.gen)
-	}
-	if _, ok := c.gen["/a"]; !ok {
-		t.Errorf("Prune dropped the kept invalidation counter: %v", c.gen)
+	if c.s.Has("/b") {
+		t.Error("Prune kept the dropped entry /b")
 	}
 
 	// A zero Cache has nothing to prune and must not panic on its nil maps.

@@ -12,6 +12,8 @@ import (
 	"sync"
 	"syscall"
 	"time"
+
+	"github.com/dns/ggraphify/internal/fsutil"
 )
 
 // Version is the rollup file's schema version. A file written by a newer
@@ -247,7 +249,7 @@ func (x *Index) Save(path string) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
 		return err
 	}
-	if err := writeAtomic(path, buf.Bytes()); err != nil {
+	if err := fsutil.WriteFileAtomic(path, buf.Bytes(), 0o600); err != nil {
 		return err
 	}
 	x.mu.Lock()
@@ -256,38 +258,6 @@ func (x *Index) Save(path string) error {
 	}
 	x.mu.Unlock()
 	return nil
-}
-
-// writeAtomic replaces path with data through a uniquely named, synced temp
-// file and a rename, as store.Save does. Three writers can save this rollup at
-// once — the board's background save, the window-close save and
-// ggraphify-scan — and with one fixed ".tmp" name they wrote into the same
-// file, so a rename could publish a torn mix of two encodes that Load then
-// discards for a cold rescan. Without the sync a crash could publish an empty
-// file the same way.
-func writeAtomic(path string, data []byte) (err error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}
-	}()
-	// CreateTemp already makes the file 0600, which is the mode this
-	// per-user state wants; nothing to chmod.
-	if _, err = tmp.Write(data); err != nil {
-		return err
-	}
-	if err = tmp.Sync(); err != nil {
-		return err
-	}
-	if err = tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
 }
 
 // indexJSON is the on-disk shape of the rollup.

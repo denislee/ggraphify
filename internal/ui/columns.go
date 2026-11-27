@@ -71,7 +71,7 @@ var columns = []colSpec{
 		// folder filter is keyed on.
 		ID: "folder", Title: "Folder", Width: 130,
 		cmp: func(a *App, x, y *board.Row) int {
-			return strings.Compare(board.GroupOf(*x), board.GroupOf(*y))
+			return board.CompareGroups(*x, *y)
 		},
 		render: func(a *App, l *gtk.Label, r *board.Row) (string, string) {
 			return board.Tilde(r.Root), "dim"

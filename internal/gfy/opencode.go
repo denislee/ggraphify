@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/dns/ggraphify/internal/applog"
+	"github.com/dns/ggraphify/internal/fsutil"
 )
 
 // OpenCode Go is a $10/month subscription to a curated set of open coding
@@ -711,33 +712,11 @@ func decodeMember(dec *json.Decoder, key string, into any) (found bool, err erro
 		if k, _ := tok.(string); k == key {
 			return true, dec.Decode(into)
 		}
-		if err := skipValue(dec); err != nil {
+		if err := fsutil.SkipValue(dec); err != nil {
 			return false, err
 		}
 	}
 	return false, nil
-}
-
-// skipValue consumes one JSON value without building it.
-func skipValue(dec *json.Decoder) error {
-	depth := 0
-	for {
-		tok, err := dec.Token()
-		if err != nil {
-			return err
-		}
-		if d, ok := tok.(json.Delim); ok {
-			switch d {
-			case '{', '[':
-				depth++
-			default:
-				depth--
-			}
-		}
-		if depth == 0 {
-			return nil
-		}
-	}
 }
 
 func getJSON(ctx context.Context, url string, into any) error {
@@ -1036,7 +1015,7 @@ func EnsureOpenCodeProvider(backend string, overlay Env, model string) (path str
 
 	// 0600: the file names an endpoint the corpus and the key are sent to, so
 	// it is only writable by the account whose key that is.
-	if err := writeFileAtomic(path, []byte(buf.String()), 0o600); err != nil {
+	if err := fsutil.WriteFileAtomic(path, []byte(buf.String()), 0o600); err != nil {
 		return path, false, err
 	}
 	return path, true, nil
@@ -1057,40 +1036,6 @@ func lockProviders(path string) (unlock func(), err error) {
 		_ = syscall.Flock(int(f.Fd()), syscall.LOCK_UN)
 		_ = f.Close()
 	}, nil
-}
-
-// writeFileAtomic writes a temporary file beside path, syncs it, and renames
-// it over path, so a reader sees the old contents or the new and never half.
-func writeFileAtomic(path string, data []byte, perm os.FileMode) error {
-	tmp, err := os.CreateTemp(filepath.Dir(path), "."+filepath.Base(path)+".tmp-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	ok := false
-	defer func() {
-		if !ok {
-			_ = tmp.Close()
-			_ = os.Remove(name)
-		}
-	}()
-	if err := tmp.Chmod(perm); err != nil {
-		return err
-	}
-	if _, err := tmp.Write(data); err != nil {
-		return err
-	}
-	if err := tmp.Sync(); err != nil {
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	if err := os.Rename(name, path); err != nil {
-		return err
-	}
-	ok = true
-	return nil
 }
 
 // sameJSON compares a value decoded from the file with one about to be

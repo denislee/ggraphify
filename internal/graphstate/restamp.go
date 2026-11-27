@@ -6,6 +6,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"github.com/dns/ggraphify/internal/fsutil"
 )
 
 // ErrNoStamp is Restamp's answer for a graph.json with no top-level
@@ -188,36 +190,7 @@ func restampReport(out, head string) {
 	// Through a temp file and a rename, like graph.json: an in-place write
 	// that dies half way — a crash, a full disk — truncates the report agents
 	// are pointed at, which is worse than the stale line it was fixing.
-	_ = writeFileAtomic(path, ".GRAPH_REPORT.stamp-*", []byte(strings.Join(lines, "\n")), fi.Mode().Perm())
-}
-
-// writeFileAtomic replaces path with data via a synced temp file in the same
-// directory and a rename, so a reader sees the old file or the new one and
-// never a partial one.
-func writeFileAtomic(path, pattern string, data []byte, perm os.FileMode) (err error) {
-	tmp, err := os.CreateTemp(filepath.Dir(path), pattern)
-	if err != nil {
-		return err
-	}
-	defer func() {
-		if err != nil {
-			_ = tmp.Close()
-			_ = os.Remove(tmp.Name())
-		}
-	}()
-	if _, err = tmp.Write(data); err != nil {
-		return err
-	}
-	if err = tmp.Sync(); err != nil {
-		return err
-	}
-	if err = tmp.Chmod(perm); err != nil {
-		return err
-	}
-	if err = tmp.Close(); err != nil {
-		return err
-	}
-	return os.Rename(tmp.Name(), path)
+	_ = fsutil.WriteFileAtomic(path, []byte(strings.Join(lines, "\n")), fi.Mode().Perm())
 }
 
 // MaxReportBytes is the ceiling on a GRAPH_REPORT.md this package will read
@@ -252,5 +225,5 @@ func hexSHA(s string) bool {
 // has to decide whether a rescan settled everything before it touches the
 // commit stamp.
 func NeedsUpdateFlag(out string) bool {
-	return out != "" && exists(filepath.Join(out, "needs_update"))
+	return out != "" && fsutil.Exists(filepath.Join(out, "needs_update"))
 }

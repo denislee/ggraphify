@@ -1,10 +1,11 @@
 package graftstate
 
 import (
-	"os"
 	"path/filepath"
-	"sync"
 	"time"
+
+	"github.com/dns/ggraphify/internal/fsutil"
+	"github.com/dns/ggraphify/internal/statecache"
 )
 
 // Cache memoises derived graft state on the identity of the files it was
@@ -22,13 +23,11 @@ import (
 // stamp alone and never expires, and only the drift layer — the fingerprint
 // re-read and the per-file stat pass — runs on the TTL.
 type Cache struct {
-	mu sync.Mutex
-	m  map[string]entry
-	// gen counts invalidations, per repository and board-wide, so a
-	// derivation that was already in flight when its repository was
-	// invalidated does not store a result computed from superseded inputs.
-	gen    map[string]uint64
-	clears uint64
+	// s holds the entries and counts invalidations, per repository and
+	// board-wide, so a derivation that was already in flight when its
+	// repository was invalidated does not store a result computed from
+	// superseded inputs.
+	s statecache.Store[entry]
 	// TTL bounds how stale a cached derivation may be. Zero means DefaultTTL.
 	TTL time.Duration
 	// SizeTTL bounds how stale the Size column may be. Zero means
@@ -62,11 +61,6 @@ type entry struct {
 	sizeAt time.Time
 }
 
-type stamp struct {
-	clears uint64
-	repo   uint64
-}
-
 // Read returns the cached derivation when the graft directory is unchanged and
 // the entry is fresh, and derives it otherwise.
 func (c *Cache) Read(opts Options) (Index, error) {
@@ -78,25 +72,16 @@ func (c *Cache) Read(opts Options) (Index, error) {
 	if dir == DirFor(opts.Repo) {
 		// exposedToGit reads the checkout's root .gitignore, which is
 		// outside the graft directory and moves on its own.
-		key = string(appendStat([]byte(key), ".gitignore", filepath.Join(opts.Repo, ".gitignore")))
+		key = string(fsutil.AppendStat([]byte(key), ".gitignore", filepath.Join(opts.Repo, ".gitignore")))
 	}
-	ttl := c.TTL
-	if ttl <= 0 {
-		ttl = DefaultTTL
-	}
+	ttl := statecache.Or(c.TTL, DefaultTTL)
 
-	c.mu.Lock()
-	e, ok := c.m[opts.Repo]
-	at := stamp{clears: c.clears, repo: c.gen[opts.Repo]}
-	c.mu.Unlock()
+	e, ok, at := c.s.Get(opts.Repo)
 	if ok && e.key == key && time.Since(e.at) < ttl {
 		return e.i, nil
 	}
 
-	sizeTTL := c.SizeTTL
-	if sizeTTL <= 0 {
-		sizeTTL = DefaultSizeTTL
-	}
+	sizeTTL := statecache.Or(c.SizeTTL, DefaultSizeTTL)
 
 	var st static
 	sizeAt := time.Now()
@@ -106,7 +91,7 @@ func (c *Cache) Read(opts Options) (Index, error) {
 		st, sizeAt = e.st, e.sizeAt
 		hasDir := !st.final || st.i.State != StateNone
 		if hasDir && time.Since(sizeAt) >= sizeTTL {
-			st.i.SizeBytes = dirSize(dir)
+			st.i.SizeBytes = fsutil.DirSize(dir)
 			sizeAt = time.Now()
 		}
 		if !st.final && !opts.SkipDrift {
@@ -127,28 +112,13 @@ func (c *Cache) Read(opts Options) (Index, error) {
 	if derived != nil {
 		derived(opts.Repo) // test seam, as in graphstate.Cache.Read
 	}
-	c.mu.Lock()
-	if (stamp{clears: c.clears, repo: c.gen[opts.Repo]}) == at {
-		if c.m == nil {
-			c.m = map[string]entry{}
-		}
-		c.m[opts.Repo] = entry{key: key, st: st, at: time.Now(), i: i, sizeAt: sizeAt}
-	}
-	c.mu.Unlock()
+	c.s.Put(opts.Repo, at, entry{key: key, st: st, at: time.Now(), i: i, sizeAt: sizeAt})
 	return i, nil
 }
 
 // Invalidate drops one repository's entry. The board calls it the moment a
 // graft job for that repository finishes.
-func (c *Cache) Invalidate(repo string) {
-	c.mu.Lock()
-	delete(c.m, repo)
-	if c.gen == nil {
-		c.gen = map[string]uint64{}
-	}
-	c.gen[repo]++
-	c.mu.Unlock()
-}
+func (c *Cache) Invalidate(repo string) { c.s.Invalidate(repo) }
 
 // Prune drops every repository not in keep, both its entry and its
 // invalidation counter, and returns how many entries it dropped. Checkouts
@@ -159,86 +129,28 @@ func (c *Cache) Invalidate(repo string) {
 // the prune match a later Invalidate's count and store a superseded answer —
 // or simply put the pruned key straight back. So a prune that drops anything
 // also moves the board-wide epoch, exactly as Clear does.
-func (c *Cache) Prune(keep map[string]bool) int {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	n, dropped := 0, false
-	for repo := range c.m {
-		if !keep[repo] {
-			delete(c.m, repo)
-			n++
-			dropped = true
-		}
-	}
-	for repo := range c.gen {
-		if !keep[repo] {
-			delete(c.gen, repo)
-			dropped = true
-		}
-	}
-	if dropped {
-		c.clears++
-	}
-	return n
-}
+func (c *Cache) Prune(keep map[string]bool) int { return c.s.Prune(keep) }
 
 // Clear drops everything, for an explicit rescan.
-func (c *Cache) Clear() {
-	c.mu.Lock()
-	c.m = nil
-	c.gen = nil
-	c.clears++
-	c.mu.Unlock()
-}
+func (c *Cache) Clear() { c.s.Clear() }
 
 // dirKey fingerprints a graft directory cheaply: three stats and one small
 // directory read, no file contents.
 func dirKey(dir string) string {
 	var b []byte
-	b = appendStat(b, ".", dir) // a file created or removed at the top
+	b = fsutil.AppendStat(b, ".", dir) // a file created or removed at the top
 	for _, rel := range []string{
 		filepath.Join(graphDir, wiringFile),
 		manifestFile,
 		indexFile,
 	} {
-		b = appendStat(b, rel, filepath.Join(dir, rel))
+		b = fsutil.AppendStat(b, rel, filepath.Join(dir, rel))
 	}
-	if fp := newestFingerprint(filepath.Join(dir, cacheDir)); fp != "" {
-		b = appendStat(b, fingerprintPr, fp)
+	if fp := newestFingerprintMemo(filepath.Join(dir, cacheDir)); fp != "" {
+		b = fsutil.AppendStat(b, fingerprintPr, fp)
 	} else {
 		b = append(b, fingerprintPr...)
 		b = append(b, "-|"...)
 	}
 	return string(b)
-}
-
-func appendStat(b []byte, name, path string) []byte {
-	b = append(b, name...)
-	b = append(b, ':')
-	if fi, err := os.Stat(path); err == nil {
-		b = appendInt(b, fi.Size())
-		b = append(b, '@')
-		b = appendInt(b, fi.ModTime().UnixNano())
-	} else {
-		b = append(b, '-')
-	}
-	return append(b, '|')
-}
-
-func appendInt(b []byte, n int64) []byte {
-	if n == 0 {
-		return append(b, '0')
-	}
-	if n < 0 {
-		b = append(b, '-')
-		n = -n
-	}
-	var d [20]byte
-	i := len(d)
-	for n > 0 {
-		i--
-		d[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return append(b, d[i:]...)
 }

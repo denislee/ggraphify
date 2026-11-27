@@ -10,6 +10,8 @@ import (
 	"sort"
 	"strings"
 	"testing"
+
+	"github.com/dns/ggraphify/internal/fsutil"
 )
 
 // This file holds the byte scanner in scan.go against the implementation it
@@ -89,7 +91,7 @@ func legacyScan(r io.Reader, g *Graph) error {
 				g.BuiltCommit = meta.BuiltAtCommit
 			}
 		default:
-			if err := skipValue(dec); err != nil {
+			if err := fsutil.SkipValue(dec); err != nil {
 				return err
 			}
 		}
@@ -115,7 +117,7 @@ func legacyCountArray(dec *json.Decoder) (int, error) {
 	}
 	n := 0
 	for dec.More() {
-		if err := skipValue(dec); err != nil {
+		if err := fsutil.SkipValue(dec); err != nil {
 			return n, err
 		}
 		n++
@@ -150,7 +152,7 @@ func legacyLocateStamp(r io.Reader) (start, end int64, cur string, err error) {
 			}
 			return start, dec.InputOffset(), v, nil
 		}
-		if err := skipValue(dec); err != nil {
+		if err := fsutil.SkipValue(dec); err != nil {
 			return 0, 0, "", err
 		}
 	}
