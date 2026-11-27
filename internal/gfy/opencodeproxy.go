@@ -173,6 +173,18 @@ func OpenCodeProxyBase(root, backend string) string {
 	return strings.TrimSuffix(root, "/") + OpenCodePlanFor(backend).ProxyPath
 }
 
+// openCodeProxyRoot is the proxy's root as known without touching the
+// network: the one this process serves or shares, else the one it would bind.
+func openCodeProxyRoot() string {
+	proxyState.Lock()
+	root := proxyState.root
+	proxyState.Unlock()
+	if root != "" {
+		return root
+	}
+	return "http://127.0.0.1:" + Itoa(OpenCodeProxyPort())
+}
+
 // StartOpenCodeProxy brings the proxy up if it is not already, and returns the
 // base URL a provider entry for this plan should carry. It is idempotent: the
 // second call in a process returns the first call's answer, and a port already

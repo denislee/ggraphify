@@ -107,6 +107,16 @@ type GraftTarget struct {
 // reason opencodeproxy.go documents: the gateway requires a session header
 // that neither graphify nor graft sends, and the proxy is what adds it.
 func GraftTargetFor(backend string) (GraftTarget, string) {
+	return graftTarget(backend, true)
+}
+
+// graftTarget is GraftTargetFor; start says whether an OpenCode plan may
+// bring the loopback proxy up (and probe a shared one) to learn its URL.
+// Argv passes false: it is called from a hover tooltip on the GTK thread,
+// where binding a listener or a 2 s loopback probe per hover is wrong, and
+// the proxy's URL is already known — the one it is serving at, or the one it
+// will bind. SubmitCmd prepares the real one before it builds the argv.
+func graftTarget(backend string, start bool) (GraftTarget, string) {
 	b := EffectiveBackend(backend)
 	if b == "" {
 		// Nothing detected and nothing pinned. The old behaviour, and still
@@ -130,9 +140,14 @@ func GraftTargetFor(backend string) (GraftTarget, string) {
 			return GraftTarget{}, plan.KeyVar + " is not set in this environment, so " +
 				b + " has no credential to run graft's deep pass on."
 		}
-		base, err := StartOpenCodeProxy(b)
-		if err != nil {
-			return GraftTarget{}, err.Error()
+		var base string
+		if start {
+			var err error
+			if base, err = StartOpenCodeProxy(b); err != nil {
+				return GraftTarget{}, err.Error()
+			}
+		} else {
+			base = OpenCodeProxyBase(openCodeProxyRoot(), b)
 		}
 		return GraftTarget{Backend: b, Provider: GraftOpenAIProvider, BaseURL: base,
 			KeyVar: plan.KeyVar}, ""

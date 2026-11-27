@@ -32,34 +32,25 @@ func GraftBin() string {
 	if v := strings.TrimSpace(os.Getenv(GraftBinVar)); v != "" {
 		return v
 	}
-	if p, err := exec.LookPath("graft"); err == nil {
-		return p
-	}
-	home, err := os.UserHomeDir()
-	if err != nil {
-		return "graft"
-	}
-	candidates := []string{
-		filepath.Join(home, ".local", "bin", "graft"),
-		filepath.Join(home, ".npm-global", "bin", "graft"),
-		filepath.Join("/usr", "local", "bin", "graft"),
-	}
-	// nvm keeps one bin directory per installed node version and puts none of
-	// them on a desktop session's PATH; the newest one that has graft wins.
-	if ents, err := os.ReadDir(filepath.Join(home, ".nvm", "versions", "node")); err == nil {
-		for i := len(ents) - 1; i >= 0; i-- {
-			if ents[i].IsDir() {
-				candidates = append(candidates,
-					filepath.Join(home, ".nvm", "versions", "node", ents[i].Name(), "bin", "graft"))
+	return resolveBin("graft", func(home string) []string {
+		candidates := []string{
+			filepath.Join(home, ".local", "bin", "graft"),
+			filepath.Join(home, ".npm-global", "bin", "graft"),
+			filepath.Join("/usr", "local", "bin", "graft"),
+		}
+		// nvm keeps one bin directory per installed node version and puts
+		// none of them on a desktop session's PATH; the newest one that has
+		// graft wins.
+		if ents, err := os.ReadDir(filepath.Join(home, ".nvm", "versions", "node")); err == nil {
+			for i := len(ents) - 1; i >= 0; i-- {
+				if ents[i].IsDir() {
+					candidates = append(candidates,
+						filepath.Join(home, ".nvm", "versions", "node", ents[i].Name(), "bin", "graft"))
+				}
 			}
 		}
-	}
-	for _, c := range candidates {
-		if fi, err := os.Stat(c); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-			return c
-		}
-	}
-	return "graft" // let exec fail with a clear message
+		return candidates
+	})
 }
 
 // GraftReady reports whether graft can be run on this machine, and why not

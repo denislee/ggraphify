@@ -212,9 +212,11 @@ func Global(kind string) bool { return kind == "global-add" || kind == "global-r
 // An unknown kind returns nil. Callers treat that as a programming error, not
 // as a user-facing condition: every kind the UI can reach is in Known.
 func Argv(kind string, p Params) []string {
-	bin := Bin()
+	var bin string
 	if Graft(kind) {
 		bin = GraftBin()
+	} else {
+		bin = Bin()
 	}
 	a := []string{bin}
 	add := func(v ...string) { a = append(a, v...) }
@@ -453,7 +455,7 @@ func Argv(kind string, p Params) []string {
 		// guessing an endpoint would send the corpus somewhere nobody named.
 		// nil is what an unrunnable kind returns, and the dialog has already
 		// said why in GraftDeepReady's words.
-		t, why := GraftTargetFor(p.Backend)
+		t, why := graftTarget(p.Backend, false)
 		if why != "" {
 			return nil
 		}

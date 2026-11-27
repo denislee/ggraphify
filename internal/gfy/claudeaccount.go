@@ -186,14 +186,33 @@ func ClaudeCredential(dir string) string {
 
 // ClaudeAccountFor resolves a settings selection to the account it names,
 // falling back to the directory the environment would have used anyway.
+//
+// It describes the one directory directly — stat it, look for the credential,
+// compare it with the default and the inherited one — rather than listing
+// every account (a ReadDir of $HOME and a shape test per sibling) to pick it
+// out: this runs per claude-cli job submit, and the list cost ~2.4 ms and
+// 1.1k allocations for an answer about one path.
 func ClaudeAccountFor(sel string) ClaudeAccount {
 	dir := ClaudeDirFor(sel)
-	for _, a := range ClaudeAccounts(sel) {
-		if sameDirSpelling(a.Dir, dir) {
-			return a
-		}
+	d := strings.TrimSpace(dir)
+	if abs, err := filepath.Abs(d); err == nil && d != "" {
+		d = abs
 	}
-	return ClaudeAccount{Dir: dir, Name: claudeAccountName(dir), Missing: true}
+	fi, err := os.Stat(d)
+	exists := err == nil && fi.IsDir()
+	if d == "" || (!exists && strings.TrimSpace(sel) == "") {
+		// What the list never held: no selection naming it, and nothing on
+		// disk for the default or inherited spelling to have found.
+		return ClaudeAccount{Dir: dir, Name: claudeAccountName(dir), Missing: true}
+	}
+	return ClaudeAccount{
+		Dir:        d,
+		Name:       claudeAccountName(d),
+		Credential: exists && ClaudeCredential(d) != "",
+		Default:    d == defaultClaudeDir(),
+		Inherited:  sameDirSpelling(d, os.Getenv(ClaudeConfigDirVar)),
+		Missing:    !exists,
+	}
 }
 
 // ClaudeDirFor is the configuration directory a job should run against: the

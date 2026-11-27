@@ -625,6 +625,15 @@ func (r *Runner) Submit(j *Job) *Job {
 // SubmitCmd is the common path: build the argv from a kind and parameters,
 // wrap it in a job, queue it.
 func (r *Runner) SubmitCmd(kind, repo, label string, p gfy.Params, env gfy.Env) (*Job, error) {
+	if kind == gfy.GraftDeepKind {
+		// Bring up (or find) the OpenCode proxy before the argv names its URL:
+		// Argv itself only reads it, so that a tooltip can call it. A target
+		// that cannot be resolved — the proxy's port held by a stranger, a
+		// missing key — refuses here, as Argv's nil used to.
+		if _, why := gfy.GraftTargetFor(p.Backend); why != "" {
+			return nil, errors.New(why)
+		}
+	}
 	argv := gfy.Argv(kind, p)
 	if argv == nil {
 		return nil, errors.New("jobs: no command builder for kind " + kind)

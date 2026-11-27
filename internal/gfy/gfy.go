@@ -71,20 +71,55 @@ func Bin() string {
 	if v := strings.TrimSpace(os.Getenv("GRAPHIFY_BIN")); v != "" {
 		return v
 	}
-	if p, err := exec.LookPath("graphify"); err == nil {
-		return p
-	}
-	if home, err := os.UserHomeDir(); err == nil {
-		for _, c := range []string{
+	return resolveBin("graphify", func(home string) []string {
+		return []string{
 			filepath.Join(home, ".local", "bin", "graphify"),
 			filepath.Join(home, ".local", "share", "uv", "tools", "graphifyy", "bin", "graphify"),
-		} {
+		}
+	})
+}
+
+// resolveBin finds name on $PATH, else at the first executable candidate
+// under the home directory, else returns name for exec to fail on clearly.
+//
+// A hit is memoised per (name, $PATH, $HOME): Argv resolves the binary for
+// every argv it builds, tooltips included, and the search is a LookPath plus a
+// stat per candidate — for graft, a ReadDir of ~/.nvm too. A miss is not
+// memoised, so installing the tool while the board is open is still seen.
+func resolveBin(name string, candidates func(home string) []string) string {
+	key := name + "\x00" + os.Getenv("PATH") + "\x00" + os.Getenv("HOME")
+	binMemo.Lock()
+	p, ok := binMemo.m[key]
+	binMemo.Unlock()
+	if ok {
+		return p
+	}
+	p = ""
+	if lp, err := exec.LookPath(name); err == nil {
+		p = lp
+	} else if home, err := os.UserHomeDir(); err == nil {
+		for _, c := range candidates(home) {
 			if fi, err := os.Stat(c); err == nil && !fi.IsDir() && fi.Mode()&0o111 != 0 {
-				return c
+				p = c
+				break
 			}
 		}
 	}
-	return "graphify" // let exec fail with a clear message
+	if p == "" {
+		return name // let exec fail with a clear message
+	}
+	binMemo.Lock()
+	if binMemo.m == nil || len(binMemo.m) > 64 {
+		binMemo.m = map[string]string{}
+	}
+	binMemo.m[key] = p
+	binMemo.Unlock()
+	return p
+}
+
+var binMemo struct {
+	sync.Mutex
+	m map[string]string
 }
 
 // Version is what a version probe found.
