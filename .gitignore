@@ -37,9 +37,12 @@ go.work.sum
 /ggraphify-scan
 /ggraphify-job
 
-# PGO profile, collected from a running board with `make pgo`. Commit it
-# deliberately when you have a representative one — it is not build output.
-!default.pgo
+# Hand-kept copies of earlier builds (ggraphify.bak-<date>); `make clean`
+# removes them.
+*.bak-*
+
+# Python bytecode from running tools/globalquery's tests.
+__pycache__/
 
 # graft's local graph cache — regenerable, not committed (run `graft build`).
 /graft/

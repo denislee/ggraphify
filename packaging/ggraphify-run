@@ -33,17 +33,36 @@ note() {
 		notify-send -a ggraphify -u critical "ggraphify: $1" "$2"
 }
 
-build() {
-	cd "$SRC" || return 1
-	# Build beside the target and rename over it. Writing directly to $BIN
-	# fails with ETXTBSY while another board is running from that inode, and a
-	# rename leaves the running process on its old inode untouched.
-	tmp="$BIN.new.$$"
-	if err=$("$GO" build -o "$tmp" . 2>&1); then
-		mv -f "$tmp" "$BIN"
+# buildone builds package $2 to $1, beside it and renamed over it. Writing
+# directly to the target fails with ETXTBSY while another process is running
+# from that inode, and a rename leaves the running process on its old inode.
+buildone() {
+	tmp="$1.new.$$"
+	if err=$("$GO" build -ldflags "-X main.version=$VERSION" -o "$tmp" "$2" 2>&1); then
+		mv -f "$tmp" "$1"
 		return 0
 	fi
 	rm -f "$tmp"
+	return 1
+}
+
+build() {
+	cd "$SRC" || return 1
+	# The same version string `make` stamps, so About, the startup log and
+	# the User-Agent do not all say "dev" after a launcher rebuild.
+	VERSION=$(git describe --tags --always --dirty 2>/dev/null || echo dev)
+	if buildone "$BIN" . ; then
+		# The headless tools beside it, which `make install` symlinked onto
+		# PATH: rebuilding only the board left them at the last install.
+		dir=$(dirname "$BIN")
+		for tool in ggraphify-scan ggraphify-job; do
+			[ -e "$dir/$tool" ] || continue
+			buildone "$dir/$tool" "./cmd/$tool" ||
+				note "build of $tool failed — keeping the last good one" \
+					"$(printf '%s\n' "$err" | grep -E '\.go:[0-9]+' | head -n 6)"
+		done
+		return 0
+	fi
 	# A notification bubble is not a build log. Prefer the lines that name a
 	# file and a line number, because a cgo build spends its first several
 	# lines on warnings from inside the GTK bindings that are noise here.

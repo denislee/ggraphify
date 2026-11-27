@@ -35,13 +35,13 @@ all: build
 build: ggraphify ggraphify-scan ggraphify-job
 
 ggraphify: $(GOFILES) go.mod go.sum
-	go build -ldflags "$(LDFLAGS)" -o $@ .
+	$(GO) build -ldflags "$(LDFLAGS)" -o $@ .
 
 ggraphify-scan: $(GOFILES) go.mod go.sum
-	go build -o $@ ./cmd/ggraphify-scan
+	$(GO) build -o $@ ./cmd/ggraphify-scan
 
 ggraphify-job: $(GOFILES) go.mod go.sum
-	go build -o $@ ./cmd/ggraphify-job
+	$(GO) build -o $@ ./cmd/ggraphify-job
 
 # The one target for "build it and look at it". It rebuilds only if a source
 # file moved — Go's build cache keeps the expensive cgo/GTK4 objects, so an
@@ -68,11 +68,12 @@ run: ggraphify
 scan: ggraphify-scan
 	./ggraphify-scan $(ARGS)
 
+# -race -cover: the same run the pre-push hook and the CI gate make.
 test:
-	go test ./...
+	$(GO) test -race -cover ./...
 
 vet:
-	go vet ./...
+	$(GO) vet ./...
 
 fmt:
 	gofmt -l -w .
@@ -98,7 +99,10 @@ pgo:
 	curl -fsS -o default.pgo "http://$(PGO_ADDR)/debug/pprof/profile?seconds=$(PGO_SECONDS)"
 	@echo 'wrote default.pgo — go build picks it up automatically from here on'
 
-install: build
+# No `build` prerequisite: the three builds below are what install ships, and
+# an unstripped build first (different flags, different cache keys) was a
+# second cold cgo compile for binaries nobody used.
+install:
 	# A stripped binary for the installed copy. The launcher rebuilds from
 	# source on every launch with a bare `go build`, so it always produces an
 	# unstripped binary with full DWARF — a panic during development still has
@@ -132,3 +136,4 @@ uninstall:
 
 clean:
 	rm -f ggraphify ggraphify-scan ggraphify-job
+	rm -f ggraphify.bak-* ggraphify-scan.bak-* ggraphify-job.bak-*

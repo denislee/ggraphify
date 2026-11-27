@@ -33,9 +33,13 @@ to start it and exits 2.
 
 * `ggserve.py` loads `~/.graphify/global-graph.json` (override with `--graph`)
   and `~/.graphify/global-manifest.json` (`--manifest`).
-* A background thread reloads and atomically swaps the graph when the file
-  changes (`--poll`, `--settle`); the HTTP server is available immediately and
-  returns 503 until the first load finishes.
+* A background thread reloads the graph when the file changes (`--poll`,
+  `--settle`). It releases the old copy *before* parsing the new one, so two
+  never coexist in memory: queries answer 503 for the length of a reload
+  (about 20 s on the full graph), as they do until the first load finishes.
+  The HTTP server is available immediately. A load that fails is retried
+  with exponential backoff while the file is unchanged, and at once when it
+  changes.
 * `/health`, `/query`, `/path` and `/explain` are the routes; every graph call
   is serialised with a lock because graphify builds lazy caches on the graph.
 * Node `source_file` values are rewritten using each repo's `.graphify_root`
