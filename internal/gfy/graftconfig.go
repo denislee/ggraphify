@@ -1,10 +1,13 @@
 package gfy
 
 import (
+	"bufio"
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
+	"sync"
 )
 
 // This file answers, for graft, the question claudeconfig.go answers for
@@ -327,21 +330,11 @@ const HookStrictVar = "GRAPHIFY_HOOK_STRICT"
 // on a machine with several that path is routinely not the graphify the board
 // found.
 func graphifyGuard(settings string) (present, strict bool) {
-	b, err := os.ReadFile(settings)
+	hooks, err := settingsHooks(settings)
 	if err != nil {
 		return false, false
 	}
-	var doc struct {
-		Hooks map[string][]struct {
-			Hooks []struct {
-				Command string `json:"command"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if json.Unmarshal(b, &doc) != nil {
-		return false, false
-	}
-	for _, group := range doc.Hooks["PreToolUse"] {
+	for _, group := range hooks["PreToolUse"] {
 		for _, h := range group.Hooks {
 			if !strings.Contains(h.Command, "hook-guard") {
 				continue
@@ -468,24 +461,14 @@ func graftPackageVersion(distClaude string) string {
 // account's directory or a machine the file was copied from. Whether the named
 // file exists is a separate question, and a separate check answers it.
 func graftHookEvents(settings string) (events, named []string, err error) {
-	b, readErr := os.ReadFile(settings)
-	if readErr != nil {
-		return nil, nil, readErr
-	}
-	var doc struct {
-		Hooks map[string][]struct {
-			Hooks []struct {
-				Command string `json:"command"`
-			} `json:"hooks"`
-		} `json:"hooks"`
-	}
-	if err := json.Unmarshal(b, &doc); err != nil {
+	hooks, err := settingsHooks(settings)
+	if err != nil {
 		return nil, nil, err
 	}
 	seen := map[string]bool{}
 	for _, e := range graftEvents {
 		wired := false
-		for _, group := range doc.Hooks[e.Event] {
+		for _, group := range hooks[e.Event] {
 			for _, h := range group.Hooks {
 				if !strings.Contains(h.Command, GraftShimName) {
 					continue
@@ -598,23 +581,23 @@ func graftMCPRegistered(dir string) (string, bool) {
 			continue
 		}
 		seen[path] = true
-		b, err := os.ReadFile(path)
+		f, err := os.Open(path)
 		if err != nil {
 			continue
 		}
 		if first == "" {
 			first = path
 		}
-		// Only the mcpServers key is decoded. ~/.claude.json also holds the
-		// login's own state, including credentials, and this has no business
-		// materialising any of it.
-		var doc struct {
-			MCPServers map[string]json.RawMessage `json:"mcpServers"`
-		}
-		if json.Unmarshal(b, &doc) != nil {
+		// Only the mcpServers member is decoded, streamed: ~/.claude.json is
+		// ~600 KB of the login's own state, credentials included, which this
+		// has no business materialising — and the stream stops at the member.
+		var servers map[string]json.RawMessage
+		found, err := decodeMember(json.NewDecoder(bufio.NewReader(f)), "mcpServers", &servers)
+		_ = f.Close()
+		if err != nil || !found {
 			continue
 		}
-		if _, ok := doc.MCPServers[GraftMCPKey]; ok {
+		if _, ok := servers[GraftMCPKey]; ok {
 			return path, true
 		}
 	}
@@ -624,4 +607,52 @@ func graftMCPRegistered(dir string) (string, bool) {
 func dirExists(path string) bool {
 	fi, err := os.Stat(path)
 	return err == nil && fi.IsDir()
+}
+
+// hookGroups is a settings.json "hooks" object: event → matcher groups →
+// commands, the only part graphifyGuard and graftHookEvents read.
+type hookGroups map[string][]struct {
+	Hooks []struct {
+		Command string `json:"command"`
+	} `json:"hooks"`
+}
+
+// settingsHooks reads a settings file's hooks, once per version of the file:
+// graphifyGuard and graftHookEvents each parsed the same file with the same
+// struct, and the settings page asks both.
+func settingsHooks(path string) (hookGroups, error) {
+	fi, err := os.Stat(path)
+	if err != nil {
+		return nil, err
+	}
+	key := path + "|" + strconv.FormatInt(fi.Size(), 10) + "|" + strconv.FormatInt(fi.ModTime().UnixNano(), 10)
+	hooksMemo.Lock()
+	if hooksMemo.key == key {
+		h, e := hooksMemo.hooks, hooksMemo.err
+		hooksMemo.Unlock()
+		return h, e
+	}
+	hooksMemo.Unlock()
+	b, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var doc struct {
+		Hooks hookGroups `json:"hooks"`
+	}
+	err = json.Unmarshal(b, &doc)
+	if err != nil {
+		doc.Hooks = nil
+	}
+	hooksMemo.Lock()
+	hooksMemo.key, hooksMemo.hooks, hooksMemo.err = key, doc.Hooks, err
+	hooksMemo.Unlock()
+	return doc.Hooks, err
+}
+
+var hooksMemo struct {
+	sync.Mutex
+	key   string
+	hooks hookGroups
+	err   error
 }
