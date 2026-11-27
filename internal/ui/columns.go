@@ -450,7 +450,10 @@ func (a *App) addColumn(spec colSpec, width int) *gtk.ColumnViewColumn {
 		setClass(c.label, &c.class, class)
 		// The tooltip is built on hover, not on bind: it is a paragraph, and
 		// building one per cell per repaint would dwarf the render itself.
-		c.label.SetHasTooltip(true)
+		// Only the columns that have one: the rest have nothing to query.
+		if spec.tip != nil {
+			c.label.SetHasTooltip(true)
+		}
 	})
 	factory.ConnectUnbind(func(obj *coreglib.Object) {
 		if li := asCell(obj); li != nil {
@@ -587,22 +590,45 @@ func (a *App) matches(r *board.Row) bool {
 			return false
 		}
 	}
-	q := strings.TrimSpace(strings.ToLower(a.searchText()))
-	if q == "" {
+	if len(a.searchTerms) == 0 {
 		return true
 	}
 	// Every space-separated term must match somewhere, fuzzily: "nova go"
 	// means both, which is what a person typing two words into a filter box
 	// expects. Each term is matched per field rather than against one joined
 	// string, so a term cannot match half in the name and half in the path.
-	name, group, path, branch := strings.ToLower(r.Name), strings.ToLower(r.Group),
-		strings.ToLower(r.Path), strings.ToLower(r.Branch)
-	for _, term := range strings.Fields(q) {
-		if !fuzzyMatch(term, name, group, path, branch) {
+	lw := a.loweredRow(r)
+	for _, term := range a.searchTerms {
+		if !fuzzyMatch(term, lw.name, lw.group, lw.path, lw.branch) {
 			return false
 		}
 	}
 	return true
+}
+
+// searchTerms is the search box's text as matches uses it: lower-cased and
+// split, once per keystroke in the handler rather than once per row in the
+// filter (which also read the entry's text through cgo per row).
+func searchTerms(q string) []string {
+	return strings.Fields(strings.ToLower(q))
+}
+
+// lowerRow is a row's searchable fields, lower-cased.
+type lowerRow struct{ name, group, path, branch string }
+
+// loweredRow is r's fields lower-cased, computed once per row per scan:
+// setRows drops the memo when it replaces the rows. Main thread.
+func (a *App) loweredRow(r *board.Row) lowerRow {
+	if lw, ok := a.lowered[r.Path]; ok {
+		return lw
+	}
+	lw := lowerRow{strings.ToLower(r.Name), strings.ToLower(r.Group),
+		strings.ToLower(r.Path), strings.ToLower(r.Branch)}
+	if a.lowered == nil {
+		a.lowered = map[string]lowerRow{}
+	}
+	a.lowered[r.Path] = lw
+	return lw
 }
 
 func (a *App) searchText() string {

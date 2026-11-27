@@ -212,6 +212,7 @@ func (a *App) buildFilterBar() *gtk.Box {
 		"npc finds nova-platform-console. Several words all have to match. Enter moves to the list.")
 	a.search.SetHExpand(true)
 	a.search.ConnectSearchChanged(func() {
+		a.searchTerms = searchTerms(a.searchText())
 		a.cfilt.Changed(gtk.FilterChangeDifferent)
 		a.persistFilter()
 		a.refreshStatus()
@@ -473,6 +474,7 @@ func (a *App) restoreFilter() {
 	set := a.opts.Store.Settings()
 	if set.Search != "" {
 		a.search.SetText(set.Search)
+	a.searchTerms = searchTerms(set.Search)
 	}
 	// The folder is restored before the dropdown has a model — the first scan
 	// builds that — and refreshGroups puts the widget on it, or drops it when
@@ -578,6 +580,7 @@ func (a *App) focusResults() {
 func (a *App) clearSearch() {
 	if strings.TrimSpace(a.searchText()) != "" {
 		a.search.SetText("")
+	a.searchTerms = nil
 	}
 	a.view.GrabFocus()
 }

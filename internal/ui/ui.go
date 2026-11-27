@@ -389,6 +389,18 @@ type App struct {
 	// usageAccts is the Claude logins the last usage refresh read, resolved
 	// on its worker. See usageAccounts.
 	usageAccts []usage.Account
+	// saveErrShown is the store save failure last logged, so the warning on
+	// the status bar is logged once per distinct failure, not once a second.
+	saveErrShown string
+	// searchTerms is the board search, lower-cased and split (see
+	// searchTerms), and lowered each row's searchable fields; setRows drops
+	// lowered with the rows it was computed from.
+	searchTerms []string
+	lowered     map[string]lowerRow
+	// activityRows and activityTip let the activity indicator repaint in
+	// place; see tickActivity.
+	activityRows []activityStatus
+	activityTip  string
 }
 
 // New builds the board.
@@ -827,6 +839,7 @@ func (a *App) refresh(full bool) {
 
 // setRows folds a completed scan into the model. Main thread only.
 func (a *App) setRows(rows []board.Row) {
+	a.lowered = nil // the search memo is per scan: names and branches move
 	// Splice only when the *set* of repositories moved. When it did not, the
 	// existing model objects stay bound at the same index and only the Row
 	// behind each pointer is new — which is what lets a 30-second rescan of
@@ -1109,6 +1122,16 @@ func (a *App) refreshStatus() {
 	if a.version.Found {
 		b.WriteString(" · graphify ")
 		b.WriteString(a.version.Number)
+	}
+	// A failed debounced save is otherwise invisible until Flush reports it at
+	// quit — a session's worth of settings and queue lost to a full disk with
+	// nothing said. It stays on the bar until a later save succeeds.
+	if w := saveWarning(a.opts.Store); w != "" {
+		b.WriteString(" · ")
+		b.WriteString(w)
+		a.noteSaveError(w)
+	} else {
+		a.saveErrShown = ""
 	}
 	a.status.SetText(b.String())
 
@@ -1778,4 +1801,25 @@ func pruneBaselines(st *store.Store, rows []board.Row) {
 	}); n > 0 {
 		applog.Infof("dropped %d drift baseline(s) of deleted checkouts", n)
 	}
+}
+
+// saveWarning is the status-bar text for a failing state save, or "".
+func saveWarning(st *store.Store) string {
+	if st == nil {
+		return ""
+	}
+	if err := st.SaveError(); err != nil {
+		return "⚠ settings not saved: " + ellipsis(err.Error(), 80)
+	}
+	return ""
+}
+
+// noteSaveError logs and toasts a save failure the first time it shows.
+func (a *App) noteSaveError(w string) {
+	if w == a.saveErrShown {
+		return
+	}
+	a.saveErrShown = w
+	applog.Errorf("store: %s", w)
+	a.toast(w)
 }

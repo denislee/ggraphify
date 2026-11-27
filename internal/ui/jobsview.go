@@ -565,17 +565,28 @@ func (a *App) mergeGraphs(graphs []string, out *gtk.TextView) {
 // one-shot dialogs whose lifetime is shorter than a subscription's.
 func (a *App) watchInto(id uint64, view *gtk.TextView) {
 	view.Buffer().SetText("running…\n")
-	var lastGen uint64
+	var (
+		lastGen uint64
+		sync    textSync
+	)
 	tick := func() bool {
 		s, ok := a.runner.Get(id)
 		if !ok {
 			return false
 		}
-		if gen := s.Log.Gen(); gen != lastGen {
+		done := s.Status.Done()
+		if gen := s.Log.Gen(); gen != lastGen || done {
 			lastGen = gen
-			view.Buffer().SetText(strings.TrimRight(prettyIfJSON(s.Log.String()), "\n"))
+			if done {
+				// Prettified once, at the end, when the output is whole: a
+				// JSON attempt on a half-written log every 400 ms only ever
+				// failed, and SetText of the whole log each time was the cost.
+				view.Buffer().SetText(strings.TrimRight(prettyIfJSON(s.Log.String()), "\n"))
+			} else {
+				sync.update(view.Buffer(), s.Log.String())
+			}
 		}
-		return !s.Status.Done()
+		return !done
 	}
 	timeoutAdd(400, tick)
 }

@@ -110,17 +110,52 @@ func (a *App) refreshActivity() {
 	a.activity.SetVisible(true)
 	a.activitySpin.SetSpinning(running > 0)
 	a.activityLbl.SetText(activityLabel(queued, running))
-	a.activity.SetTooltipText("What is running in the background — " +
+	if tip := "What is running in the background — " +
 		plural(running, "job running", "jobs running") + ", " +
-		plural(queued, "queued", "queued"))
+		plural(queued, "queued", "queued"); tip != a.activityTip {
+		a.activity.SetTooltipText(tip)
+		a.activityTip = tip
+	}
 
 	live := a.liveJobs()
 	key := activityKey(live)
-	if !a.activityPop.Visible() && key == a.activityKey {
+	if key == a.activityKey {
+		// The same jobs: repaint the status words in place while the popover
+		// is open. Rebuilding every row each second destroyed the button under
+		// the pointer and re-set every tooltip.
+		if a.activityPop.Visible() {
+			a.tickActivity(live)
+		}
 		return
 	}
 	a.activityKey = key
 	a.fillActivity(live)
+}
+
+// activityStatus is one popover row's status label, by job, for tickActivity.
+type activityStatus struct {
+	id    uint64
+	label *gtk.Label
+	text  string
+}
+
+// tickActivity rewrites the rows' status text where it moved.
+func (a *App) tickActivity(live []jobs.Snapshot) {
+	byID := make(map[uint64]*jobs.Snapshot, len(live))
+	for i := range live {
+		byID[live[i].ID] = &live[i]
+	}
+	for i := range a.activityRows {
+		r := &a.activityRows[i]
+		s := byID[r.id]
+		if s == nil {
+			continue
+		}
+		if text, _ := jobCell(s); text != r.text {
+			r.label.SetText(text)
+			r.text = text
+		}
+	}
 }
 
 // liveJobs is the queue as the indicator shows it: running first, then
@@ -150,6 +185,7 @@ func (a *App) fillActivity(live []jobs.Snapshot) {
 		}
 		a.activityList.Remove(child)
 	}
+	a.activityRows = a.activityRows[:0]
 	for _, s := range live {
 		a.activityList.Append(a.activityRow(s))
 	}
@@ -179,6 +215,7 @@ func (a *App) activityRow(s jobs.Snapshot) *gtk.Box {
 	status := gtk.NewLabel(text)
 	status.AddCSSClass("dim-label")
 	row.Append(status)
+	a.activityRows = append(a.activityRows, activityStatus{id: s.ID, label: status, text: text})
 
 	id := s.ID
 	if s.Status == jobs.Running {
