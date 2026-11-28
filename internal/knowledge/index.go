@@ -33,6 +33,7 @@ import (
 	"time"
 
 	"github.com/dns/ggraphify/internal/board"
+	"github.com/dns/ggraphify/internal/fsutil"
 	"github.com/dns/ggraphify/internal/graphstate"
 )
 
@@ -138,26 +139,9 @@ func (ix Index) Save(path string) error {
 	if err := os.MkdirAll(dir, 0o755); err != nil {
 		return err
 	}
-	tmp, err := os.CreateTemp(dir, Name+".tmp-*")
-	if err != nil {
-		return err
-	}
-	name := tmp.Name()
-	defer func() { _ = os.Remove(name) }() // a no-op once the rename has happened
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		return err
-	}
-	// 0644 rather than the 0600 the temp file is created with: this file is
-	// published for other tools to read, and it holds paths and counters, not
-	// a credential.
-	if err := os.Chmod(name, 0o644); err != nil { // #nosec G302 -- deliberately world-readable
-		return err
-	}
-	return os.Rename(name, path)
+	// 0644: this file is published for other tools to read, and it holds
+	// paths and counters, not a credential.
+	return fsutil.WriteFileAtomic(path, b, 0o644) // #nosec G302 -- deliberately world-readable
 }
 
 // FromRow builds the entry for one board row, or reports false when the row

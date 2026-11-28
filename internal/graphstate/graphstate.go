@@ -526,26 +526,7 @@ func MarkLLMLabeled(out string) error {
 		}
 		return err
 	}
-	dir := out
-	tmp, err := os.CreateTemp(dir, ".ggraphify_llm_labels.sig.*")
-	if err != nil {
-		return err
-	}
-	tmpName := tmp.Name()
-	if _, err := tmp.Write(b); err != nil {
-		_ = tmp.Close()
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := tmp.Close(); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	if err := os.Rename(tmpName, filepath.Join(dir, LLMLabelSigFile)); err != nil {
-		_ = os.Remove(tmpName)
-		return err
-	}
-	return nil
+	return fsutil.WriteFileAtomic(filepath.Join(out, LLMLabelSigFile), b, 0o600)
 }
 
 // readAnalysisCommunities counts the communities graphify recorded in
