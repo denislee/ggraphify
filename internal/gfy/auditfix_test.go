@@ -101,18 +101,6 @@ func TestAnOllamaCloudKeyAloneIsAKey(t *testing.T) {
 	}
 }
 
-// W24: the overlay editor offers only variables an overlay entry can move.
-// The base-URL variables are read from the board's own environment by the
-// process-wide proxy, so offering them per repository did nothing.
-func TestKnownVarsOfferNoInertBaseURLs(t *testing.T) {
-	for _, v := range KnownVars {
-		switch v {
-		case OpenCodeBaseURLVar, OpenCodeZenBaseURLVar, OllamaCloudBaseURLVar:
-			t.Errorf("KnownVars offers %s, which no overlay entry can affect", v)
-		}
-	}
-}
-
 // W25: with no model chosen, the overlay's model_env_key is the model graphify
 // runs, so it is the one providers.json must price and readiness must name.
 func TestTheOverlayModelIsTheOneRegistered(t *testing.T) {

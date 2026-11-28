@@ -126,25 +126,6 @@ func TestBranchCellMarksBehind(t *testing.T) {
 	}
 }
 
-func TestTooltipNamesTheImportantFacts(t *testing.T) {
-	r := board.Row{
-		Repo: discover.Repo{Name: "svc", Path: "/g/svc", Branch: "main", HeadSHA: "aaaaaaaaaa"},
-		Graph: graphstate.Graph{
-			State: graphstate.StateStale, Out: "/g/svc/graphify-out",
-			Nodes: 10, Links: 20, Communities: 3, Labeled: false,
-			DriftChanged: 4, BuiltCommit: "bbbbbbbbbb", BuiltAt: time.Now(),
-			SizeBytes: 1 << 20, HasReport: true,
-		},
-		Behind: true,
-	}
-	tip := tooltip(r)
-	for _, want := range []string{"svc", "/g/svc", "stale", "graphify-out", "placeholder names", "HEAD is now", "Drift"} {
-		if !strings.Contains(tip, want) {
-			t.Errorf("tooltip does not mention %q:\n%s", want, tip)
-		}
-	}
-}
-
 func TestPluralIsGrammatical(t *testing.T) {
 	if got := plural(1, "repository", "repositories"); got != "1 repository" {
 		t.Errorf("plural(1) = %q", got)

@@ -32,9 +32,6 @@ type Drift struct {
 	Acked int `json:"acked,omitempty"`
 }
 
-// Any reports whether anything drifted.
-func (d Drift) Any() bool { return len(d.Added)+len(d.Changed)+len(d.Removed) > 0 }
-
 // Baseline is drift a successful graphify run has already adjudicated.
 //
 // This is the part that cannot be derived from the filesystem. graphify skips

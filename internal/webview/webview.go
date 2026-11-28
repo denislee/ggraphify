@@ -154,4 +154,3 @@ func (v *View) LoadURI(uri string) {
 	defer C.free(unsafe.Pointer(c))
 	C.ggraphify_webkit_load(v.native, c)
 }
-

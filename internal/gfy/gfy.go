@@ -55,14 +55,6 @@ const ClaudeAPIBackend = "claude"
 
 var Backends = []string{"", "gemini", "kimi", ClaudeAPIBackend, ClaudeCLIBackend, "openai", "deepseek", OpenCodeBackend, OpenCodeZenBackend, OllamaCloudBackend, "ollama"}
 
-// Platforms is what `graphify install --platform P` accepts. The Integrations
-// view offers install/uninstall per platform.
-var Platforms = []string{
-	"claude", "codex", "cursor", "opencode", "gemini", "copilot", "vscode",
-	"aider", "amp", "agents", "claw", "droid", "trae", "trae-cn",
-	"antigravity", "hermes", "kiro", "pi", "devin", "codebuddy", "kilo", "windows",
-}
-
 // Bin resolves the graphify executable: $GRAPHIFY_BIN, then PATH, then the
 // uv tool install location. Returning the path rather than relying on PATH at
 // exec time matters because the board may be launched from a .desktop entry,

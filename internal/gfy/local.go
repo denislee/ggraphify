@@ -370,9 +370,6 @@ func resolveOllama() string {
 	return ""
 }
 
-// HasOllama reports whether an ollama executable is installed here.
-func HasOllama() bool { return Ollama() != "" }
-
 // OllamaBaseURL mirrors graphify's _resolve_ollama_base_url exactly: an
 // explicit OLLAMA_BASE_URL verbatim, else ollama's own OLLAMA_HOST normalized
 // the way the ollama client normalizes it, else graphify's default.
@@ -803,14 +800,6 @@ func ollamaUnits() [2]unitFacts {
 	}
 	c.at = time.Now()
 	return c.units
-}
-
-// invalidateUnitFacts drops ollamaUnits' answer, for tests and for a caller
-// that has just changed a unit.
-func invalidateUnitFacts() {
-	unitFactsCache.Lock()
-	unitFactsCache.at = time.Time{}
-	unitFactsCache.Unlock()
 }
 
 // showUnit reads LoadState, UnitFileState and Environment in one call.

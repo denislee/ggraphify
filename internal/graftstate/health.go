@@ -42,7 +42,3 @@ func (i Index) Issue() string {
 	}
 	return ""
 }
-
-// Repairable reports whether this index has a defect the board may fix on its
-// own. It is NeedsBuild minus StateNone, for the reason above.
-func (i Index) Repairable() bool { return i.Issue() != "" }

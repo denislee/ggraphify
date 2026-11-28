@@ -23,10 +23,10 @@ func TestCachePrune(t *testing.T) {
 	if n != 2 {
 		t.Errorf("Prune dropped %d entries, want 2", n)
 	}
-	if !c.s.Has("/a") {
+	if !cached(&c, "/a") {
 		t.Error("Prune dropped the kept entry /a")
 	}
-	if c.s.Has("/b") {
+	if cached(&c, "/b") {
 		t.Error("Prune kept the dropped entry /b")
 	}
 
@@ -117,7 +117,7 @@ func TestPruneDropsInFlightResults(t *testing.T) {
 	if _, err := c.Read(Options{Repo: f.root}); err != nil {
 		t.Fatal(err)
 	}
-	if c.s.Has(f.root) {
+	if cached(&c, f.root) {
 		t.Fatal("a read that raced Prune and Invalidate stored its superseded result")
 	}
 	derived = func(string) {
@@ -127,7 +127,7 @@ func TestPruneDropsInFlightResults(t *testing.T) {
 	if _, err := c.Read(Options{Repo: f.root}); err != nil {
 		t.Fatal(err)
 	}
-	if c.s.Has(f.root) {
+	if cached(&c, f.root) {
 		t.Fatal("a read finishing after Prune re-added the pruned key")
 	}
 }

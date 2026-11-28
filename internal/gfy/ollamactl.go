@@ -334,17 +334,6 @@ func (l *OllamaLease) Resume() {
 	l.a.take()
 }
 
-// Suspended reports whether this lease is currently given back, for a caller
-// deciding whether a resume has anything to do.
-func (l *OllamaLease) Suspended() bool {
-	if l == nil {
-		return false
-	}
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.state == leaseSuspended
-}
-
 // take adds one holder, starting the server when it is the first.
 func (a *AutoOllama) take() {
 	a.mu.Lock()

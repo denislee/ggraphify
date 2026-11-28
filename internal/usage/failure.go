@@ -84,10 +84,6 @@ func (f Fail) Why() string {
 	return "succeeded"
 }
 
-// Fixable reports whether building an index is the answer. It is the test the
-// UI uses to decide whether a failure gets a button.
-func (f Fail) Fixable() bool { return f == FailNoGraph }
-
 // Fails is every failing reason, in the order the UI shows them: the one a
 // button fixes first.
 var Fails = []Fail{FailNoGraph, FailOther, FailTimeout, FailNoTool, FailDenied}

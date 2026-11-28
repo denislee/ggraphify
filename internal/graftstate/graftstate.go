@@ -182,16 +182,6 @@ func (i Index) NeedsDeep() bool { return i.State != StateFresh }
 // DirFor is the graft directory of a checkout.
 func DirFor(repo string) string { return filepath.Join(repo, DirName) }
 
-// HasIndex reports whether a graft directory holds a wiring graph a query
-// could read. Two stats, for the click path.
-func HasIndex(dir string) bool {
-	if dir == "" {
-		return false
-	}
-	fi, err := os.Stat(filepath.Join(dir, graphDir, wiringFile))
-	return err == nil && fi.Mode().IsRegular() && fi.Size() > 0
-}
-
 // Options configures a read.
 type Options struct {
 	// Repo is the checkout root; drift is measured against its tree.

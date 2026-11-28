@@ -121,16 +121,6 @@ func ClaudeDir() string {
 	return filepath.Join(home, ".claude")
 }
 
-// InspectClaude reads the Claude Code side of the integration and reports what
-// it found. v is the board's graphify version probe; pass the one it already
-// has rather than probing again.
-//
-// It inspects the directory the environment resolves to. Use InspectClaudeIn
-// when a specific account is selected in settings — a board that checked
-// ~/.claude while its jobs ran against ~/.claude-work would be answering about
-// an install nobody is using.
-func InspectClaude(v Version) ClaudeSetup { return InspectClaudeIn(v, "") }
-
 // InspectClaudeIn is InspectClaude against one chosen account directory. A
 // blank sel means the environment decides, exactly as before.
 func InspectClaudeIn(v Version, sel string) ClaudeSetup {

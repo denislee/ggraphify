@@ -239,13 +239,6 @@ func hasWord(line, word string) bool {
 	return rest == "" || rest[0] == ' ' || rest[0] == ':'
 }
 
-// Entries is a copy of what is retained, oldest first.
-func (l *Log) Entries() []Entry {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return append([]Entry(nil), l.entries...)
-}
-
 // Gen is bumped on every entry. The pane's tick compares it against the last
 // one it rendered and skips the render — and the cgo calls inside it — when
 // the log has not moved.
@@ -253,20 +246,6 @@ func (l *Log) Gen() uint64 {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	return l.gen
-}
-
-// Len is the number of retained entries.
-func (l *Log) Len() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return len(l.entries)
-}
-
-// Dropped is how many entries have been evicted, for the elision note.
-func (l *Log) Dropped() int {
-	l.mu.Lock()
-	defer l.mu.Unlock()
-	return l.dropped
 }
 
 // Text is everything retained, which is what the copy button copies below its

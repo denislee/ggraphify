@@ -5,7 +5,7 @@
 // `git`: 128 repositories × one `git status` per refresh tick is not a cost a
 // 30-second timer can carry, so branch and HEAD are read straight out of
 // .git/, and dirtiness is left to the caller to compute for one selected repo
-// at a time (see Dirty).
+// at a time.
 package discover
 
 import (
@@ -740,56 +740,6 @@ func disambiguate(repos []Repo) {
 			repos[i].Name = parent + "/" + repos[i].Name
 		}
 	}
-}
-
-// Dirty reports whether the working tree has uncommitted changes. It is the
-// one answer this package cannot compute cheaply, so it is deliberately not
-// part of Walk: the board calls it for the selected row only, off the main
-// thread, and caches the result.
-//
-// The implementation is intentionally an approximation — it compares the
-// index's mtime against the newest tracked-looking file — because the exact
-// answer needs git's index format and a full stat of the tree, and the column
-// it feeds is advisory.
-func Dirty(repo Repo) (bool, error) {
-	idx, err := os.Stat(filepath.Join(repo.GitDir, "index"))
-	if err != nil {
-		return false, err
-	}
-	newest, err := newestMod(repo.Path, 2)
-	if err != nil {
-		return false, err
-	}
-	return newest.After(idx.ModTime().Add(time.Second)), nil
-}
-
-func newestMod(dir string, depth int) (time.Time, error) {
-	var newest time.Time
-	if depth < 0 {
-		return newest, nil
-	}
-	ents, err := os.ReadDir(dir)
-	if err != nil {
-		return newest, err
-	}
-	for _, e := range ents {
-		name := e.Name()
-		if name == ".git" || SkipDirs[name] || strings.HasPrefix(name, ".") {
-			continue
-		}
-		if e.IsDir() {
-			t, err := newestMod(filepath.Join(dir, name), depth-1)
-			if err == nil && t.After(newest) {
-				newest = t
-			}
-			continue
-		}
-		fi, err := e.Info()
-		if err == nil && fi.ModTime().After(newest) {
-			newest = fi.ModTime()
-		}
-	}
-	return newest, nil
 }
 
 // Cache memoises a walk keyed on the roots' modification times. A rescan tick

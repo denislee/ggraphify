@@ -75,7 +75,7 @@ func TestClearDropsInFlightResults(t *testing.T) {
 		t.Fatal(err)
 	}
 	c.Clear()
-	if c.s.Has(f.repo) {
+	if cached(&c, f.repo) {
 		t.Fatal("Clear left the entry")
 	}
 }
@@ -137,7 +137,7 @@ func TestPruneDropsInFlightResults(t *testing.T) {
 	if _, err := c.Read(Options{Repo: f.repo, Out: f.out}); err != nil {
 		t.Fatal(err)
 	}
-	stored := c.s.Has(f.repo)
+	_, stored, _ := c.s.Get(f.repo)
 	if stored {
 		t.Fatal("a read that raced Prune and Invalidate stored its superseded result")
 	}
@@ -150,7 +150,7 @@ func TestPruneDropsInFlightResults(t *testing.T) {
 	if _, err := c.Read(Options{Repo: f.repo, Out: f.out}); err != nil {
 		t.Fatal(err)
 	}
-	stored = c.s.Has(f.repo)
+	_, stored, _ = c.s.Get(f.repo)
 	if stored {
 		t.Fatal("a read finishing after Prune re-added the pruned key")
 	}

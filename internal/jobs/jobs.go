@@ -182,12 +182,6 @@ func (j *Job) finish() {
 	}
 }
 
-// Elapsed is how long the job has been running, or ran for, not counting any
-// time it spent paused.
-func (j *Job) Elapsed() time.Duration {
-	return elapsed(j.Started, j.Ended, j.pausedAt, j.pausedFor, j.paused)
-}
-
 // held is how long the job has spent stopped, an ongoing pause included.
 // Called with the runner's lock held.
 func (j *Job) held(now time.Time) time.Duration {

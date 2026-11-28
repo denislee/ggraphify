@@ -474,7 +474,7 @@ func (a *App) restoreFilter() {
 	set := a.opts.Store.Settings()
 	if set.Search != "" {
 		a.search.SetText(set.Search)
-	a.searchTerms = searchTerms(set.Search)
+		a.searchTerms = searchTerms(set.Search)
 	}
 	// The folder is restored before the dropdown has a model — the first scan
 	// builds that — and refreshGroups puts the widget on it, or drops it when
@@ -580,7 +580,7 @@ func (a *App) focusResults() {
 func (a *App) clearSearch() {
 	if strings.TrimSpace(a.searchText()) != "" {
 		a.search.SetText("")
-	a.searchTerms = nil
+		a.searchTerms = nil
 	}
 	a.view.GrabFocus()
 }

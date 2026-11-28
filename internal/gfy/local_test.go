@@ -229,26 +229,6 @@ func TestBackendReadyRoutesLocal(t *testing.T) {
 	}
 }
 
-// The one variable set the board offers must be the one graphify reads. The
-// list previously offered GRAPHIFY_OLLAMA_MODEL and GRAPHIFY_OLLAMA_HOST,
-// which graphify 0.9.58 reads nowhere — setting either did nothing at all.
-func TestKnownVarsUseOllamasOwnNames(t *testing.T) {
-	has := map[string]bool{}
-	for _, v := range KnownVars {
-		has[v] = true
-	}
-	for _, want := range []string{OllamaHostVar, OllamaBaseURLVar, OllamaModelVar, OpenAIBaseURLVar} {
-		if !has[want] {
-			t.Errorf("KnownVars is missing %s", want)
-		}
-	}
-	for _, dead := range []string{"GRAPHIFY_OLLAMA_MODEL", "GRAPHIFY_OLLAMA_HOST"} {
-		if has[dead] {
-			t.Errorf("KnownVars still offers %s, which graphify never reads", dead)
-		}
-	}
-}
-
 // modelServer is an OpenAI-compatible /v1/models endpoint serving exactly the
 // named models. It is what ollama, llama-server, vLLM and LM Studio all look
 // like to the probe.

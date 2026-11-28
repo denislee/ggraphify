@@ -35,14 +35,11 @@ const (
 	// because three packages test for it.
 	GraftDeepKind = "graft-deep"
 
-	// GraftProviderVar and friends are graft's own environment variables, the
+	// GraftKeyVar and friends are graft's own environment variables, the
 	// flags' equivalents. Only the key travels this way: a provider, a base
 	// URL and a model belong in the argv the confirm dialog prints, and a
 	// credential — even a placeholder one — does not.
-	GraftProviderVar = "GRAFT_PROVIDER"
-	GraftBaseURLVar  = "GRAFT_BASE_URL"
-	GraftModelVar    = "GRAFT_MODEL"
-	GraftKeyVar      = "GRAFT_API_KEY"
+	GraftKeyVar = "GRAFT_API_KEY"
 
 	// GraftRetriesVar is how many times graft re-sends a request its transport
 	// gave up on; its own default is 4, so five attempts in all.
@@ -180,16 +177,6 @@ func graftTarget(backend string, start bool) (GraftTarget, string) {
 		"speaks the OpenAI and Anthropic wire formats, so Heavy work has to name " +
 		OllamaBackend + ", a local OpenAI-compatible server, " + ClaudeAPIBackend + ", " +
 		OpenAIBackend + ", one of the two OpenCode plans, or " + OllamaCloudBackend + "."
-}
-
-// GraftProvider is graft's wire-format name for a backend, or "" for one graft
-// has no way to talk to.
-func GraftProvider(backend string) string {
-	t, why := GraftTargetFor(backend)
-	if why != "" {
-		return ""
-	}
-	return t.Provider
 }
 
 // LocalRun resolves the backend and model an unattended local run should use,

@@ -201,14 +201,6 @@ func newerEntry(a, b Entry) bool {
 	return a.Tag < b.Tag
 }
 
-// Len is how many repositories are in the global graph.
-func (m *Manifest) Len() int {
-	if m == nil {
-		return 0
-	}
-	return len(m.Entries)
-}
-
 // Totals sums what the members contributed when they were added.
 func (m *Manifest) Totals() (nodes, edges int) {
 	if m == nil {

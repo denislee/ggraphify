@@ -34,14 +34,6 @@ func (s *Store[E]) Get(repo string) (E, bool, Stamp) {
 	return e, ok, Stamp{clears: s.clears, repo: s.gen[repo]}
 }
 
-// Has reports whether repo has an entry.
-func (s *Store[E]) Has(repo string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.m[repo]
-	return ok
-}
-
 // Put stores e for repo unless repo — or the whole store — was invalidated
 // since at was taken, and reports whether it stored.
 func (s *Store[E]) Put(repo string, at Stamp, e E) bool {

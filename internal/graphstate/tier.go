@@ -39,14 +39,6 @@ func (c Coverage) Tier() string {
 	}
 }
 
-// Percent is the semantic share, rounded, for a report line.
-func (c Coverage) Percent() int {
-	if c.Files == 0 {
-		return 0
-	}
-	return c.Semantic * 100 / c.Files
-}
-
 // CoverageOf reads one output directory's manifest and counts the two tiers.
 //
 // It parses the manifest with a streaming decoder for the same reason

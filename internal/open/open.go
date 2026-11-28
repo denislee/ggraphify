@@ -74,14 +74,6 @@ func Path(p string) error {
 	return spawn("xdg-open", p)
 }
 
-// URL is Path for something that is not on disk.
-func URL(u string) error {
-	if u == "" {
-		return errors.New("open: empty url")
-	}
-	return spawn("xdg-open", u)
-}
-
 // InEditor opens a path in the user's editor, in a new terminal window when the
 // editor is a terminal one. A GUI editor named in $VISUAL is launched directly.
 //
@@ -237,9 +229,6 @@ func SplitWords(s string) ([]string, error) {
 	}
 	return words, nil
 }
-
-// Manager opens a directory in the file manager.
-func Manager(dir string) error { return Path(dir) }
 
 // spawn starts a detached process and does not wait for it.
 //

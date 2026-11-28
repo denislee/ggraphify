@@ -269,11 +269,6 @@ var openCodePlans = []OpenCodePlan{{
 		"usage, or per token at the price shown against the model",
 }}
 
-// OpenCodePlans is all three plans, for a caller building a picker.
-func OpenCodePlans() []OpenCodePlan {
-	return append([]OpenCodePlan(nil), openCodePlans...)
-}
-
 // IsOpenCodeBackend reports whether a backend name is one of the three plans.
 // Every `== OpenCodeBackend` that meant "is this OpenCode" rather than "is
 // this specifically the Go plan" is this instead.
@@ -829,10 +824,6 @@ func HasOpenCodeKey() bool { return strings.TrimSpace(os.Getenv(OpenCodeKeyVar))
 func HasPlanKey(backend string) bool {
 	return strings.TrimSpace(os.Getenv(OpenCodePlanFor(backend).KeyVar)) != ""
 }
-
-// PlanKeyVar is the credential variable this plan reads, for a caller that has
-// to name it without resolving the plan itself.
-func PlanKeyVar(backend string) string { return OpenCodePlanFor(backend).KeyVar }
 
 // ProvidersPath is graphify's global custom-provider file. The project-local
 // .graphify/providers.json is deliberately not touched: llm.py ignores that

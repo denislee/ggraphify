@@ -382,18 +382,6 @@ func finishRead(g Graph, opts Options) Graph {
 	return g
 }
 
-// skipRest consumes the remainder of the composite value whose opening
-// delimiter has just been read.
-func skipRest(dec *json.Decoder) error {
-	for dec.More() {
-		if err := fsutil.SkipValue(dec); err != nil {
-			return err
-		}
-	}
-	_, err := dec.Token() // the closing delimiter
-	return err
-}
-
 // labelName is one community's entry in .graphify_labels.json: a bare name,
 // or an object carrying one under "name". Anything else is a nameless entry —
 // still a community, never a label.
@@ -455,20 +443,6 @@ func readLabelState(out string) (n int, labeled bool, hubNamed int) {
 	return n, labeled, countHubNamed(out, m)
 }
 
-// readLabels counts communities from .graphify_labels.json.
-//
-// "Labeled" means the file exists and names at least one community with a
-// non-placeholder name: graphify writes `community_0`-style placeholders
-// before the LLM labelling pass has run, and a row that claimed to be labelled
-// on the strength of those would be lying about the expensive step.
-func readLabels(out string) (n int, labeled bool) {
-	m, ok := readLabelFile(out)
-	if !ok {
-		return 0, false
-	}
-	return countLabels(m)
-}
-
 func countLabels(m map[string]labelName) (n int, labeled bool) {
 	for k, v := range m {
 		n++
@@ -477,24 +451,6 @@ func countLabels(m map[string]labelName) (n int, labeled bool) {
 		}
 	}
 	return n, labeled && n > 0
-}
-
-// readHubNamed counts the communities whose current name was chosen by
-// graphify's hub fallback rather than by the LLM.
-//
-// When ggraphify has a record of a previous successful LLM labeling, the
-// signature files are the authority: graphify's .graphify_labels.json.sig
-// carries one signature per community, and a community whose current signature
-// differs from (or is missing from) the snapshot has been re-clustered and
-// renamed by hub since that labeling. Without a snapshot we fall back to the
-// shape of the name itself: graphify's hub fallback is a single symbol or path
-// ("testing.T", ".Return"), so any name with no whitespace in it is one.
-func readHubNamed(out string) int {
-	m, ok := readLabelFile(out)
-	if !ok {
-		return 0
-	}
-	return countHubNamed(out, m)
 }
 
 func countHubNamed(out string, m map[string]labelName) int {

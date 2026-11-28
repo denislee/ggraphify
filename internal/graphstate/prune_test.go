@@ -21,10 +21,10 @@ func TestCachePrune(t *testing.T) {
 	if n != 2 {
 		t.Errorf("Prune dropped %d entries, want 2", n)
 	}
-	if !c.s.Has("/a") {
+	if !cached(&c, "/a") {
 		t.Error("Prune dropped the kept entry /a")
 	}
-	if c.s.Has("/b") {
+	if cached(&c, "/b") {
 		t.Error("Prune kept the dropped entry /b")
 	}
 

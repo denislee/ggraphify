@@ -115,14 +115,6 @@ func (f *File) Has(child string) bool {
 	return f.set[child]
 }
 
-// Len is how many children the federation carries.
-func (f *File) Len() int {
-	if f == nil {
-		return 0
-	}
-	return len(f.Children)
-}
-
 // IssueDrift is the one defect a federation can have that anything can act
 // on: the children graft recorded are not the checkouts that are there now.
 //

@@ -120,52 +120,6 @@ func JobEnv(user Env) Env {
 	return e
 }
 
-// OutEnv points graphify at a non-default output directory for one job.
-// graphify takes either a bare directory name or an absolute path.
-func OutEnv(e Env, out string) Env {
-	if out == "" {
-		return e
-	}
-	c := e.Clone()
-	if c == nil {
-		c = Env{}
-	}
-	c["GRAPHIFY_OUT"] = out
-	return c
-}
-
-// KnownVars are the GRAPHIFY_* variables the settings overlay editor offers by
-// name, so the common ones are a pick rather than a thing to remember. The
-// editor still accepts any name: this list is a convenience, not a whitelist.
-var KnownVars = []string{
-	"GRAPHIFY_OUT", "GRAPHIFY_OUT_NAME", "GRAPHIFY_FORCE",
-	"GRAPHIFY_MAX_WORKERS", "GRAPHIFY_MAX_CONTEXTS", "GRAPHIFY_MAX_OUTPUT_TOKENS",
-	"GRAPHIFY_MAX_RETRIES", "GRAPHIFY_API_TIMEOUT", "GRAPHIFY_LLM_TEMPERATURE",
-	"GRAPHIFY_DISABLE_THINKING", "GRAPHIFY_NO_INCREMENTAL_CACHE", "GRAPHIFY_NO_BACKUP",
-	"GRAPHIFY_NO_TIPS", "GRAPHIFY_DEBUG", "GRAPHIFY_LOG", "GRAPHIFY_QUERY_LOG",
-	"GRAPHIFY_BIN", "GRAPHIFY_PYTHON", "GRAPHIFY_CHANGED",
-	"GRAPHIFY_MTIME_GRANULARITY_MS", "GRAPHIFY_MAX_GRAPH_BYTES", "GRAPHIFY_BUILD_PERF",
-	"GRAPHIFY_ALLOW_LOCAL_PROVIDERS", "GRAPHIFY_HOOK_STRICT", "GRAPHIFY_HOOK_STRICT_TTL",
-	"GRAPHIFY_GEMINI_MODEL", OpenAIModelVar, "GRAPHIFY_DEEPSEEK_MODEL",
-	ClaudeCLIModelVar, "GRAPHIFY_CLAUDE_CLI_PARALLEL",
-	// The OpenCode plans and Ollama Cloud: each is the registered provider's
-	// model_env_key. Their base-URL variables (OpenCodeBaseURLVar and
-	// friends) are deliberately absent: they move the board's loopback
-	// proxy, which serves every job in the process, and are read from the
-	// board's own environment — an overlay entry would do nothing.
-	OpenCodeModelVar, OpenCodeZenModelVar, OllamaCloudModelVar,
-	// Local models. The first three are ollama's OWN variables, not graphify's:
-	// graphify reads them unprefixed so a machine already set up for ollama
-	// needs no second configuration. GRAPHIFY_OLLAMA_MODEL and
-	// GRAPHIFY_OLLAMA_HOST, which this list used to offer, are read by nothing
-	// in graphify 0.9.58 — setting either silently did nothing.
-	OllamaHostVar, OllamaBaseURLVar, OllamaModelVar, OllamaKeyVar,
-	"GRAPHIFY_OLLAMA_NUM_CTX", "GRAPHIFY_OLLAMA_KEEP_ALIVE", "GRAPHIFY_OLLAMA_PARALLEL",
-	"GRAPHIFY_OLLAMA_VISION",
-	// Any OpenAI-compatible server — llama.cpp's llama-server, vLLM, LM Studio.
-	OpenAIBaseURLVar,
-}
-
 // ValidVar rejects a name that cannot be an environment variable, which is the
 // only validation the overlay editor needs to do.
 func ValidVar(name string) bool {
