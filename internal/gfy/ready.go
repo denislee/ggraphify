@@ -26,7 +26,7 @@ type BackendChoice struct {
 	Local bool
 }
 
-// BackendChoices is every backend worth offering on this machine, with each
+// backendChoices is every backend worth offering on this machine, with each
 // one probed.
 //
 // Deliberately not all of gfy.Backends: a vendor backend whose API key is not
@@ -42,11 +42,8 @@ type BackendChoice struct {
 // being asked for.
 //
 // It probes ports and reads the filesystem, so it belongs off a UI thread.
-func BackendChoices(owner, model string) []BackendChoice {
-	return backendChoices(owner, model, nil)
-}
-
-// backendChoices is BackendChoices with an optional name whose verdict is
+//
+// skip, when set, names a backend whose verdict is
 // skipped: a caller that is going to discard that entry does not need it
 // probed, and some of these probes open a port.
 func backendChoices(owner, model string, skip *string) []BackendChoice {
@@ -98,7 +95,7 @@ func backendChoices(owner, model string, skip *string) []BackendChoice {
 	return out
 }
 
-// ReadyBackends is BackendChoices narrowed to the ones that would work,
+// ReadyBackends is backendChoices narrowed to the ones that would work,
 // without the one already chosen — the answer to "so what should I use
 // instead".
 func ReadyBackends(except, model string) []BackendChoice {
