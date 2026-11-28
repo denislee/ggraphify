@@ -35,7 +35,6 @@ func (a *App) syncIndex(rows []board.Row) {
 		n, wrote, err := knowledge.Sync(base, snap)
 		coreglib.IdleAdd(func() {
 			a.indexing = false
-			a.indexed = n
 			switch {
 			case err != nil:
 				applog.Errorf("knowledge index at %s: %v", knowledge.Path(base), err)

@@ -182,9 +182,7 @@ var sensitiveExts = map[string]bool{
 
 // manifestEntry is one file's record in manifest.json.
 type manifestEntry struct {
-	MTime        float64 `json:"mtime"`
-	ASTHash      string  `json:"ast_hash"`
-	SemanticHash string  `json:"semantic_hash"`
+	SemanticHash string `json:"semantic_hash"`
 }
 
 // driftRecord is the one field of a manifest record DriftOf reads, plus the

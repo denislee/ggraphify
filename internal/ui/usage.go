@@ -692,7 +692,7 @@ func (p *usagePane) render(force bool) {
 	}
 
 	p.fillRecs(s, repo)
-	p.fillFails(s, repo)
+	p.fillFails(s)
 
 	p.timeline.SetText(usageTimeline(s))
 
@@ -882,7 +882,7 @@ func (p *usagePane) recButton(r usage.Rec) *gtk.Button {
 // back, and the common answer — "error: graph file not found" — names a
 // repository that an agent tried to use and could not, with the button that
 // creates the thing it was asking for.
-func (p *usagePane) fillFails(s usage.Summary, repo string) {
+func (p *usagePane) fillFails(s usage.Summary) {
 	blocked := usage.Blockages(p.a.allRows(), s, 8)
 
 	clearBox(p.fails)

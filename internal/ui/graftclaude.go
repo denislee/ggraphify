@@ -56,7 +56,6 @@ func (a *App) settingsGraft() *adw.PreferencesGroup {
 
 	a.graftGroup = g
 	a.graftSummary = summary
-	a.graftCheckBtn = check
 	a.graftFixBtn = fix
 
 	a.checkGraftSetup(false)
@@ -82,7 +81,6 @@ func (a *App) checkGraftSetup(announce bool) {
 		}
 		s := gfy.InspectGraft(v, sel)
 		idle(func() {
-			a.graftVersion = v
 			a.graftSetup = s
 			a.fillGraftSetup(s)
 			if announce {

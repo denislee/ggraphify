@@ -618,7 +618,6 @@ type state struct {
 	Repos     map[string]RepoOverride `json:"repos"`
 	Window    Geometry                `json:"window"`
 	Columns   map[string]int          `json:"columns"` // id → width
-	ColOrder  []string                `json:"col_order"`
 	ColHidden []string                `json:"col_hidden"`
 	Selected  string                  `json:"selected"`
 	// Jobs is the queue and the run log, newest first. History is the shape

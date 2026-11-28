@@ -85,8 +85,8 @@ func TestAutoFixFollowPinsHasNoFallback(t *testing.T) {
 		t.Fatalf("billed Heavy pin: ok=%v why=%q, want not free and naming Heavy work", ok, why)
 	}
 	pol := autoFixPolicy(set)
-	if !pol.Pins || pol.Local || pol.AllowMetered() {
-		t.Fatalf("policy %+v: want Pins, no local fallback, no LLM steps", pol)
+	if pol.Local || pol.AllowMetered() {
+		t.Fatalf("policy %+v: want no local fallback, no LLM steps", pol)
 	}
 
 	// Metered on: the pins themselves run, still with no reroute.

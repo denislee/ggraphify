@@ -28,18 +28,13 @@ func newTrimmer() *trimmer {
 	return &trimmer{now: time.Now, trim: mallocTrim}
 }
 
-// start runs the periodic trim until stop is closed.
-func (t *trimmer) start(stop <-chan struct{}) {
+// start runs the periodic trim for the life of the process.
+func (t *trimmer) start() {
 	go func() {
 		tk := time.NewTicker(trimEvery)
 		defer tk.Stop()
-		for {
-			select {
-			case <-stop:
-				return
-			case <-tk.C:
-				t.run(false)
-			}
+		for range tk.C {
+			t.run(false)
 		}
 	}()
 }

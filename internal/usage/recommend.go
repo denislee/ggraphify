@@ -238,9 +238,6 @@ type Blocked struct {
 	// Reasons is the readable breakdown — "no-graph 4 · timeout 1".
 	Reasons string
 	Last    time.Time
-	// OnBoard is whether this is a checkout the board scans. A directory that
-	// is not cannot be extracted until a scan root covers it.
-	OnBoard bool
 	// Action is what to do about it, or "" when there is nothing to build —
 	// a call that failed on a timeout or a denied permission is not a missing
 	// index, and offering to spend money on one would be a lie.
@@ -305,7 +302,6 @@ func Blockages(rows []board.Row, s Summary, limit int) []Blocked {
 			Uses: uses[path], Reason: f.Top(), Reasons: f.ReasonLine(), Last: f.Last,
 		}
 		row := byPath[path]
-		b.OnBoard = row != nil
 		b.Action, b.Why = blockedAction(row, f, row == nil && containsCheckout(paths, path))
 		if row != nil {
 			b.Name = row.Name

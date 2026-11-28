@@ -107,7 +107,6 @@ type Graph struct {
 	HasWiki     bool `json:"has_wiki"`
 	HasReport   bool `json:"has_report"`
 	HasCache    bool `json:"has_cache"`
-	Watched     bool `json:"-"` // a `graphify watch` job is running (set by the UI)
 
 	// Err is why the state is Broken, when it is.
 	Err string `json:"err,omitempty"`
@@ -363,7 +362,7 @@ func finishRead(g Graph, opts Options) Graph {
 	}
 
 	switch {
-	case g.Err != "" && (g.State == StateBroken || g.State == StateRaw):
+	case g.Err != "" && g.State == StateRaw:
 		// Already decided, and it stays decided. Broken is obvious; Raw is the
 		// graph that was too large to parse, whose counters were never read —
 		// calling that one fresh would vouch for numbers nobody has seen. The

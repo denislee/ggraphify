@@ -15,16 +15,15 @@ import (
 
 // vizTarget is one of the HTML artefacts graphify can produce for a repository.
 type vizTarget struct {
-	id    string
 	title string
 	file  string
 	kind  string // the job kind that regenerates it
 }
 
 var vizTargets = []vizTarget{
-	{"graph", "Interactive graph", "graph.html", "export-html"},
-	{"tree", "Collapsible tree", "GRAPH_TREE.html", "tree"},
-	{"callflow", "Call flow", "callflow.html", "export-callflow"},
+	{"Interactive graph", "graph.html", "export-html"},
+	{"Collapsible tree", "GRAPH_TREE.html", "tree"},
+	{"Call flow", "callflow.html", "export-callflow"},
 }
 
 // vizPage is the embedded-visualization page.

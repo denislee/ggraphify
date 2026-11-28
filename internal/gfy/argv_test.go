@@ -49,13 +49,13 @@ func TestArgvGolden(t *testing.T) {
 			kind: "extract",
 			p: Params{
 				Repo: repo, Out: out, Backend: "gemini", Model: "g-2",
-				Deep: true, Force: true, CodeOnly: true, NoCluster: true,
-				NoGitignore: true, MaxWorkers: 8, TokenBudget: 60000,
+				Deep: true, Force: true, CodeOnly: true,
+				TokenBudget:    60000,
 				MaxConcurrency: 4, APITimeout: 600, Tag: "svc",
 			},
 			want: "/fake/graphify extract " + repo +
 				" --backend gemini --model g-2 --mode deep --force --code-only" +
-				" --no-cluster --no-gitignore --exclude .claude/helpers/ --exclude .claude/skills/graft/ --max-workers 8 --token-budget 60000" +
+				" --exclude .claude/helpers/ --exclude .claude/skills/graft/ --token-budget 60000" +
 				" --max-concurrency 4 --api-timeout 600 --global --as svc",
 		},
 		{
@@ -70,8 +70,8 @@ func TestArgvGolden(t *testing.T) {
 		{
 			name: "label missing only",
 			kind: "label",
-			p:    Params{Repo: repo, MissingOnly: true, Backend: "openai", MaxConcurrency: 4, BatchSize: 100},
-			want: "/fake/graphify label " + repo + " --missing-only --backend openai --max-concurrency 4 --batch-size 100",
+			p:    Params{Repo: repo, MissingOnly: true, Backend: "openai", MaxConcurrency: 4},
+			want: "/fake/graphify label " + repo + " --missing-only --backend openai --max-concurrency 4",
 		},
 		{
 			name: "export html carries graph and labels",
@@ -104,10 +104,10 @@ func TestArgvGolden(t *testing.T) {
 			want: "/fake/graphify path App Store --graph " + graph,
 		},
 		{
-			name: "affected takes relations and depth",
+			name: "affected takes depth",
 			kind: "affected",
-			p:    Params{Repo: repo, Out: out, Question: "Store", Relations: []string{"CALLS"}, Depth: 3},
-			want: "/fake/graphify affected Store --relation CALLS --depth 3 --graph " + graph,
+			p:    Params{Repo: repo, Out: out, Question: "Store", Depth: 3},
+			want: "/fake/graphify affected Store --depth 3 --graph " + graph,
 		},
 		{
 			// Only --json outputs are ever parsed, so god-nodes always asks

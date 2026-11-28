@@ -85,9 +85,6 @@ type Options struct {
 	// OutBase holds every repository's graph outside the checkouts, one
 	// subdirectory each. Blank keeps them in-tree under OutName.
 	OutBase string
-	// Skip is consulted in addition to SkipDirs, so a caller can exclude a
-	// noisy tree without editing the package.
-	Skip map[string]bool
 	// ShowHidden descends into dot-named directories below a root, boarding
 	// the checkouts inside them. The default — false — is the quieter one: a
 	// hidden directory is hidden because its owner did not want it in a
@@ -327,7 +324,7 @@ func walkRoot(root, dir string, depth int, opts Options, spec OutSpec, seen map[
 			continue
 		}
 		name := e.Name()
-		if SkipDirs[name] || (opts.Skip != nil && opts.Skip[name]) {
+		if SkipDirs[name] {
 			continue
 		}
 		// Dotted directories are hidden directories, and by default they stay

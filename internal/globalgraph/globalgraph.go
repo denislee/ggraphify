@@ -85,8 +85,7 @@ type Entry struct {
 
 // rawManifest is the on-disk shape.
 type rawManifest struct {
-	Version int                 `json:"version"`
-	Repos   map[string]rawEntry `json:"repos"`
+	Repos map[string]rawEntry `json:"repos"`
 }
 
 type rawEntry struct {

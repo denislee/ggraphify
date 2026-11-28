@@ -68,7 +68,7 @@ func (a *App) showBackendVerdict(eff string, ready bool, why string, alts []gfy.
 		return
 	}
 	a.backendBusy = false
-	a.backendReady, a.backendWhy, a.backendAlts = ready, why, alts
+	a.backendWhy, a.backendAlts = why, alts
 	if ready {
 		a.backendBanner.SetRevealed(false)
 		return

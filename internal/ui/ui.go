@@ -61,12 +61,6 @@ type Options struct {
 	Refresh time.Duration
 	Opener  open.Config
 
-	// OutName and OutBase are where graphify's knowledge lives for every
-	// repository on the board: the directory name inside each checkout, or a
-	// single directory holding one subdirectory per checkout. Both blank means
-	// the stored preference, and failing that graphify's own default.
-	OutName string
-	OutBase string
 	// ShowHidden is the -hidden flag: board the checkouts inside dot-named
 	// directories for this run. Only consulted when the flag was given.
 	ShowHidden bool
@@ -114,9 +108,8 @@ type App struct {
 	heldShown int
 	// The last verdict, kept so the banner's button can open a dialog that
 	// explains it without re-probing every port while a human waits.
-	backendReady bool
-	backendWhy   string
-	backendAlts  []gfy.BackendChoice
+	backendWhy  string
+	backendAlts []gfy.BackendChoice
 	// backendAt is when the last probe was started, and backendBusy whether
 	// one is still in flight: the re-probe rides the one-second tick, and
 	// without both of these it would be a port scan per second for as long as
@@ -216,29 +209,24 @@ type App struct {
 
 	// The Claude Code integration group: one row per check, rebuilt whenever
 	// the inspection is re-run.
-	claudeGroup    *adw.PreferencesGroup
-	claudeSummary  *adw.ActionRow
-	claudeRows     []*adw.ActionRow
-	claudeCheckBtn *gtk.Button
-	claudeFixBtn   *gtk.Button
-	claudeSetup    gfy.ClaudeSetup
+	claudeGroup   *adw.PreferencesGroup
+	claudeSummary *adw.ActionRow
+	claudeRows    []*adw.ActionRow
+	claudeFixBtn  *gtk.Button
+	claudeSetup   gfy.ClaudeSetup
 
 	// The graft integration group, the same shape one group further down the
 	// page: is the Claude Code CLI on this machine configured to use graft?
 	graftGroup     *adw.PreferencesGroup
 	graftSummary   *adw.ActionRow
 	graftSetupRows []*adw.ActionRow
-	graftCheckBtn  *gtk.Button
 	graftFixBtn    *gtk.Button
 	graftSetup     gfy.GraftSetup
-	graftVersion   gfy.GraftVersion
 	// The OpenCode group: the model dropdown for the two backends graphify
 	// does not ship. ocApply is how the Backend picker tells it which plan is
 	// now selected — a dropdown two groups below the choice that
 	// activates it is a dropdown nobody finds.
-	ocGroup    *adw.PreferencesGroup
-	ocModelRow *adw.ComboRow
-	ocApply    func(backend string)
+	ocApply func(backend string)
 	// The backend pins below the general one: the two weight classes, and the
 	// optional per-command row under each. weightApply is how the Backend
 	// picker restates them when it moves; pinRefresh is one closure per row
@@ -255,7 +243,6 @@ type App struct {
 	localStateLbl   *gtk.Label
 	localStartBtn   *gtk.Button
 	localStopBtn    *gtk.Button
-	localAutoRow    *adw.SwitchRow
 	localIdleRow    *adw.SpinRow
 	localModelsRow  *adw.ComboRow
 	localPullRow    *adw.ActionRow
@@ -267,10 +254,6 @@ type App struct {
 	// deliberately-chosen model with whatever the server happens to list
 	// first, every time the page is redrawn.
 	localFilling bool
-
-	// claudeAccountCombo is the account picker in the settings group; held so
-	// the rest of the page can read which login it is describing.
-	claudeAccountCombo *adw.ComboRow
 
 	// State. Everything below is touched from the main thread except where a
 	// mutex is named, and the mutex exists only because the refresh worker
@@ -372,9 +355,6 @@ type App struct {
 	// is off the main thread and a tick must not start a second one behind
 	// the first. See knowledge.go.
 	indexing bool
-	// indexed is how many entries the last write published, for the status
-	// line and the diagnostics report.
-	indexed int
 	// quitConfirmed is set once the user has answered the "this stops the
 	// OpenCode gateway" question, so the second close request goes through.
 	// See proxyquit.go.
@@ -512,7 +492,7 @@ func (a *App) activate() {
 	restored, held, resumed := a.restoreJobs()
 	go a.pumpJobs()
 	a.trim = newTrimmer()
-	a.trim.start(nil) // for the life of the process
+	a.trim.start()
 
 	a.win = adw.NewApplicationWindow(&a.app.Application)
 	a.win.SetTitle(WindowTitle)
@@ -1209,16 +1189,7 @@ func (a *App) pumpJobs() {
 
 // onJobEvent folds one job transition into the board. Main thread.
 func (a *App) onJobEvent(ev jobs.Event) {
-	if ev.Output {
-		// Log-only, and it carries no snapshot: the panes render from the ring
-		// buffer on their own tick and compare its generation against the last
-		// one they drew, so there is nothing to fold in here. Returning before
-		// the repo bookkeeping below is not a shortcut — that bookkeeping reads
-		// fields an output event does not have, and cannot change mid-run
-		// anyway.
-		return
-	}
-
+	// pumpJobs drops Output events before they reach here.
 	s := ev.Job
 	if s.Repo != "" {
 		a.mu.Lock()

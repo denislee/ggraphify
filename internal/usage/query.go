@@ -81,13 +81,7 @@ type Summary struct {
 	Fails        int
 	FailByTool   map[Tool]int
 	FailByReason map[Fail]int
-	// FailVerbs is the per-tool breakdown of what was being run when it
-	// failed, so "every failure here was a query" reads differently from
-	// "every failure here was an extract".
-	FailVerbs map[Tool][]Count
-	// FailRepos is the working directories where calls failed, worst first,
-	// and FailSplit is each one's detail.
-	FailRepos []Count
+	// FailSplit is each failed directory's detail.
 	FailSplit map[string]RepoFail
 
 	// The graft counter half, summed over the window.
@@ -176,12 +170,10 @@ func (x *Index) Summarize(w Window) Summary {
 		ByTool: map[Tool]int{}, HookByTool: map[Tool]int{}, ByKind: map[Kind]int{},
 		Verbs: map[Tool][]Count{}, RepoSplit: map[string]RepoSplit{},
 		FailByTool: map[Tool]int{}, FailByReason: map[Fail]int{},
-		FailVerbs: map[Tool][]Count{}, FailSplit: map[string]RepoFail{},
+		FailSplit: map[string]RepoFail{},
 	}
 
 	verbs := map[Tool]map[string]int{Graphify: {}, Graft: {}}
-	failVerbs := map[Tool]map[string]int{Graphify: {}, Graft: {}}
-	failRepos := map[string]int{}
 	accounts := map[string]int{}
 	repos := map[string]int{}
 	sessions := map[string]bool{}
@@ -229,15 +221,13 @@ func (x *Index) Summarize(w Window) Summary {
 				s.RepoSplit[cwd] = split
 			}
 			for fk, n := range rd.Fails {
-				tool, reason, verb := splitFail(fk)
+				tool, reason, _ := splitFail(fk)
 				if reason == FailNone {
 					continue
 				}
 				s.Fails += n
 				s.FailByTool[tool] += n
 				s.FailByReason[reason] += n
-				failVerbs[tool][verb] += n
-				failRepos[cwd] += n
 
 				f := s.FailSplit[cwd]
 				if f.Reasons == nil {
@@ -284,12 +274,8 @@ func (x *Index) Summarize(w Window) Summary {
 	for tool, m := range verbs {
 		s.Verbs[tool] = counts(m)
 	}
-	for tool, m := range failVerbs {
-		s.FailVerbs[tool] = counts(m)
-	}
 	s.Accounts = counts(accounts)
 	s.Repos = counts(repos)
-	s.FailRepos = counts(failRepos)
 	s.Series = make([]DayPoint, 0, days)
 	for i := 0; i < days; i++ {
 		s.Series = append(s.Series, *points[DayKey(from.AddDate(0, 0, i))])

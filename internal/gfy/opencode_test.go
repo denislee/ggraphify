@@ -284,7 +284,7 @@ func resetProxy(t *testing.T) {
 	reset := func() {
 		proxyState.Lock()
 		proxyState.root, proxyState.base, proxyState.session = "", "", ""
-		proxyState.owned, proxyState.plans = false, ""
+		proxyState.owned = false
 		proxyState.Unlock()
 	}
 	reset()

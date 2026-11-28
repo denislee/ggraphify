@@ -99,10 +99,6 @@ var proxyState struct {
 	// quitting here takes nothing away from anybody; a proxy we bound goes
 	// down with us, which is the fact the quit dialog is about.
 	owned bool
-	// plans is the plan list a SHARED proxy advertised the last time it was
-	// probed — the "plans=…" part of its body. Empty for one we own, which
-	// serves every plan this build knows.
-	plans string
 	// requests and last are what that dialog needs: this gateway is useful to
 	// tools outside ggraphify — a fleet-wide `graft build --deep` runs against
 	// it — and an external consumer whose LLM vanishes mid-run sees only a
@@ -207,9 +203,6 @@ func StartOpenCodeProxy(backend string) (string, error) {
 	if root != "" {
 		addr := strings.TrimPrefix(root, "http://")
 		if _, plans, ok := probeOpenCodeProxy(addr); ok {
-			proxyState.Lock()
-			proxyState.plans = plans
-			proxyState.Unlock()
 			if err := sharedProxyServes(addr, plans, plan); err != nil {
 				return "", err
 			}
@@ -217,7 +210,7 @@ func StartOpenCodeProxy(backend string) (string, error) {
 		}
 		applog.Warnf("opencode proxy: the shared one at %s no longer answers — binding the port here", root)
 		proxyState.Lock()
-		proxyState.root, proxyState.base, proxyState.plans = "", "", ""
+		proxyState.root, proxyState.base = "", ""
 		proxyState.Unlock()
 	}
 
@@ -236,7 +229,6 @@ func StartOpenCodeProxy(backend string) (string, error) {
 			proxyState.root = root
 			proxyState.base = OpenCodeProxyBase(root, OpenCodeBackend)
 			proxyState.owned = false
-			proxyState.plans = plans
 			proxyState.Unlock()
 			applog.Infof("opencode proxy: sharing the one another ggraphify serves at %s (plans=%s)", root, plans)
 			return OpenCodeProxyBase(root, plan.Backend), nil
@@ -268,7 +260,6 @@ func StartOpenCodeProxy(backend string) (string, error) {
 	proxyState.root = root
 	proxyState.base = OpenCodeProxyBase(root, OpenCodeBackend)
 	proxyState.owned = true
-	proxyState.plans = ""
 	proxyState.Unlock()
 	applog.Infof("opencode proxy: listening on %s → %s (go), %s (zen), %s (ollama)", root,
 		OpenCodeUpstream(OpenCodeBackend), OpenCodeUpstream(OpenCodeZenBackend),

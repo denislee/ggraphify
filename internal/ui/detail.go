@@ -32,7 +32,6 @@ type detailPane struct {
 	ovTitle   *gtk.Label
 	ovPath    *gtk.Label
 	ovFacts   *gtk.Grid
-	ovGroup   *adw.PreferencesGroup
 	ovBackend *adw.EntryRow
 	ovModel   *adw.EntryRow
 	ovOut     *adw.EntryRow
@@ -357,7 +356,6 @@ func (d *detailPane) buildOverview() gtk.Widgetter {
 		}
 	})
 	ov.Add(d.ovExclude)
-	d.ovGroup = ov
 	page.Add(ov)
 
 	sw := gtk.NewScrolledWindow()

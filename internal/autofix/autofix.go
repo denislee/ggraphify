@@ -75,14 +75,6 @@ type Policy struct {
 	LocalBackend string
 	LocalModel   string
 
-	// Pins says the LLM steps run on the Heavy and Light work pins as they
-	// are configured rather than on LocalBackend/LocalModel. Local then means
-	// every pin is a local server that answered with its pinned model, and
-	// LocalBackend/LocalModel are the Heavy pin — kept only as the safety net
-	// for a per-repository or per-command override that would otherwise bill
-	// with metered fixes off.
-	Pins bool
-
 	// Metered lets the loop spend money — LLM steps against a billed backend.
 	// It has no default: nothing in this package turns it on, and the settings
 	// page starts it off. A loop that bills a card without a click would be

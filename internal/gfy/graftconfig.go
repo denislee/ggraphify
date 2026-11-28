@@ -102,7 +102,6 @@ type GraftSetup struct {
 
 	Shim     string // <Dir>/helpers/graft-hooks.cjs
 	Settings string // <Dir>/settings.json
-	MCP      string // the .claude.json that was read
 
 	// InitDir is where `graft init` would write, and InitWrites whether that
 	// is the directory inspected here. When it is not, nothing `graft init`
@@ -233,7 +232,6 @@ func InspectGraft(v GraftVersion, sel string) GraftSetup {
 	//    failure: the CLI still works and the hooks still fire, the agent just
 	//    has to spend a Bash call to reach it.
 	mcp, found := graftMCPRegistered(dir)
-	s.MCP = mcp
 	switch {
 	case found:
 		s.add("MCP server", CheckOK, "mcpServers."+GraftMCPKey+" in "+mcp, false)

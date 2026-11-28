@@ -132,8 +132,6 @@ func main() {
 		ForceLight: *light,
 		SetFlags:   setFlags,
 		Version:    version,
-		OutName:    *outName,
-		OutBase:    *outBase,
 		ShowHidden: *hidden,
 	}
 	if *roots != "" {

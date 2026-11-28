@@ -316,7 +316,6 @@ func autoFixPolicy(set store.Settings) autofix.Policy {
 		// The pins are the answer, so there is no fallback to resolve — only
 		// whether they are free. When they all are, the loop may run the full
 		// plan on them; when one bills, the metered switch decides alone.
-		pol.Pins = true
 		backend, model, ok, why := autoFixPinsLocal(set)
 		if !ok {
 			if pol.Metered {

@@ -281,8 +281,6 @@ func finishRead(i Index, fp map[string]print, ok bool, opts Options) Index {
 	}
 
 	switch {
-	case i.Err != "" && i.State == StateBroken:
-		// already decided
 	case i.Drift():
 		i.State = StateStale
 	case !i.Deep:
@@ -489,8 +487,7 @@ func readFingerprint(path string) (map[string]print, bool) {
 	defer f.Close()
 
 	var doc struct {
-		Version int              `json:"version"`
-		Files   map[string]print `json:"files"`
+		Files map[string]print `json:"files"`
 	}
 	if err := json.NewDecoder(f).Decode(&doc); err != nil {
 		return nil, false

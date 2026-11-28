@@ -71,11 +71,18 @@ func (f *fixture) graphJSON(nodes, links int, commit string) {
 	f.writeOut("graph.json", b.String())
 }
 
+// manifestWrite is the on-disk manifest record as a test writes it.
+// manifestEntry itself decodes only the field CoverageOf reads.
+type manifestWrite struct {
+	MTime   float64 `json:"mtime"`
+	ASTHash string  `json:"ast_hash"`
+}
+
 func (f *fixture) manifest(entries map[string]float64) {
 	f.t.Helper()
-	m := map[string]manifestEntry{}
+	m := map[string]manifestWrite{}
 	for rel, mt := range entries {
-		m[rel] = manifestEntry{MTime: mt, ASTHash: "h"}
+		m[rel] = manifestWrite{MTime: mt, ASTHash: "h"}
 	}
 	b, err := json.Marshal(m)
 	if err != nil {

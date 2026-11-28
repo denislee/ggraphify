@@ -80,15 +80,10 @@ type Params struct {
 	LocalLanes     int
 	Deep           bool
 	Force          bool
-	NoCluster      bool
 	NoLabel        bool
-	NoViz          bool
 	CodeOnly       bool
-	NoGitignore    bool
-	MaxWorkers     int
 	TokenBudget    int
 	MaxConcurrency int
-	BatchSize      int
 	APITimeout     int
 	MissingOnly    bool
 	// AllowPartial is graft's --deep escape hatch: accept a meaning tier some
@@ -98,15 +93,13 @@ type Params struct {
 	AllowPartial bool
 
 	// Query-console parameters.
-	Question  string
-	NodeA     string
-	NodeB     string
-	Budget    int
-	Depth     int
-	Top       int
-	DFS       bool
-	Contexts  []string
-	Relations []string
+	Question string
+	NodeA    string
+	NodeB    string
+	Budget   int
+	Depth    int
+	Top      int
+	DFS      bool
 
 	// Cross-repo and integration parameters.
 	Tag      string
@@ -249,17 +242,10 @@ func Argv(kind string, p Params) []string {
 		if p.CodeOnly {
 			add("--code-only")
 		}
-		if p.NoCluster {
-			add("--no-cluster")
-		}
-		if p.NoGitignore {
-			add("--no-gitignore")
-		}
 		add("--exclude", GraftShimExclude)
 		for _, e := range graftart.Excludes(p.Repo) {
 			add("--exclude", e)
 		}
-		num("--max-workers", p.MaxWorkers)
 		num("--token-budget", p.TokenBudget)
 		num("--max-concurrency", p.MaxConcurrency)
 		num("--api-timeout", p.APITimeout)
@@ -272,15 +258,9 @@ func Argv(kind string, p Params) []string {
 		if p.Force {
 			add("--force")
 		}
-		if p.NoCluster {
-			add("--no-cluster")
-		}
 
 	case "cluster-only":
 		add("cluster-only", p.Repo)
-		if p.NoViz {
-			add("--no-viz")
-		}
 		// --no-label is what keeps cluster-only free. Without it the command
 		// dispatches LLM calls to name the communities, which is the same
 		// spend as `label` — so the UI offers the two shapes as two actions
@@ -291,7 +271,6 @@ func Argv(kind string, p Params) []string {
 		flag("--backend", p.Backend)
 		flag("--model", p.Model)
 		num("--max-concurrency", p.MaxConcurrency)
-		num("--batch-size", p.BatchSize)
 
 	case "label":
 		add("label", p.Repo)
@@ -301,7 +280,6 @@ func Argv(kind string, p Params) []string {
 		flag("--backend", p.Backend)
 		flag("--model", p.Model)
 		num("--max-concurrency", p.MaxConcurrency)
-		num("--batch-size", p.BatchSize)
 
 	case "check-update":
 		add("check-update", p.Repo)
@@ -313,9 +291,6 @@ func Argv(kind string, p Params) []string {
 		add("export", "html")
 		graph()
 		labels()
-		if p.NoViz {
-			add("--no-viz")
-		}
 	case "export-wiki":
 		add("export", "wiki")
 		graph()
@@ -348,9 +323,6 @@ func Argv(kind string, p Params) []string {
 		if p.DFS {
 			add("--dfs")
 		}
-		for _, c := range p.Contexts {
-			flag("--context", c)
-		}
 		num("--budget", p.Budget)
 		graph()
 
@@ -364,9 +336,6 @@ func Argv(kind string, p Params) []string {
 
 	case "affected":
 		add("affected", p.Question)
-		for _, r := range p.Relations {
-			flag("--relation", r)
-		}
 		num("--depth", p.Depth)
 		graph()
 

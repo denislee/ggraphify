@@ -176,7 +176,6 @@ func (a *App) settingsLocal() *adw.PreferencesGroup {
 	g.Add(idle)
 
 	a.localGroup = g
-	a.localAutoRow = auto
 	a.localIdleRow = idle
 	a.updateLocalIdleRow()
 	a.localServerRow = server

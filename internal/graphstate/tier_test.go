@@ -7,14 +7,22 @@ import (
 	"testing"
 )
 
+// manifestFixture is the on-disk manifest record as a test writes it.
+// manifestEntry itself decodes only the field CoverageOf reads.
+type manifestFixture struct {
+	MTime        float64 `json:"mtime"`
+	ASTHash      string  `json:"ast_hash"`
+	SemanticHash string  `json:"semantic_hash"`
+}
+
 // semanticManifest writes a manifest where the first n entries carry a
 // semantic hash and the rest carry only an AST one — the shape a partially
 // completed metered pass leaves behind.
 func (f *fixture) semanticManifest(files, semantic int) {
 	f.t.Helper()
-	m := map[string]manifestEntry{}
+	m := map[string]manifestFixture{}
 	for i := 0; i < files; i++ {
-		e := manifestEntry{MTime: 1, ASTHash: "ast"}
+		e := manifestFixture{MTime: 1, ASTHash: "ast"}
 		if i < semantic {
 			e.SemanticHash = "sem"
 		}

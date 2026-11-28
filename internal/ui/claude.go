@@ -60,7 +60,6 @@ func (a *App) settingsClaude() *adw.PreferencesGroup {
 
 	a.claudeGroup = g
 	a.claudeSummary = summary
-	a.claudeCheckBtn = check
 	a.claudeFixBtn = fix
 
 	// Checked as the page is built, so the group is already answered by the
@@ -139,7 +138,6 @@ func (a *App) claudeAccountRow() *adw.ComboRow {
 		a.checkClaude(false)
 		a.checkGraftSetup(false)
 	})
-	a.claudeAccountCombo = row
 	return row
 }
 

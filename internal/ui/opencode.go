@@ -420,7 +420,6 @@ func (a *App) settingsOpenCode() *adw.PreferencesGroup {
 	}
 	a.ocApply(gfy.EffectiveBackend(a.opts.Store.Settings().Backend))
 
-	a.ocGroup, a.ocModelRow = g, model
 	fill(gfy.OpenCodeCatalog(plan.Backend))
 	reload(false)
 	if m := a.opts.Store.Settings().OpenCodeModelFor(plan.Backend); m != "" {
