@@ -19,17 +19,20 @@ type queryMode struct {
 	title  string
 	kind   string
 	needsB bool // takes a second node (path A B)
-	hint   string
+	// needsInput is whether the mode reads the free-text entry at all. The
+	// three whole-graph reports take no question; every other mode does.
+	needsInput bool
+	hint       string
 }
 
 var queryModes = []queryMode{
-	{"query", "Query", "query", false, "a question in plain language"},
-	{"explain", "Explain", "explain", false, "a node label, e.g. App"},
-	{"path", "Path", "path", true, "a node label"},
-	{"affected", "Affected by", "affected", false, "a node label"},
-	{"god-nodes", "God nodes", "god-nodes", false, "(no input needed)"},
-	{"diagnose", "Diagnose", "diagnose", false, "(no input needed)"},
-	{"benchmark", "Benchmark", "benchmark", false, "(no input needed)"},
+	{"query", "Query", "query", false, true, "a question in plain language"},
+	{"explain", "Explain", "explain", false, true, "a node label, e.g. App"},
+	{"path", "Path", "path", true, true, "a node label"},
+	{"affected", "Affected by", "affected", false, true, "a node label"},
+	{"god-nodes", "God nodes", "god-nodes", false, false, "(no input needed)"},
+	{"diagnose", "Diagnose", "diagnose", false, false, "(no input needed)"},
+	{"benchmark", "Benchmark", "benchmark", false, false, "(no input needed)"},
 }
 
 // queryPage is the console over graphify's read-only commands.
@@ -157,8 +160,7 @@ func (q *queryPage) current() queryMode { return queryModes[int(q.mode.Selected(
 // the command line.
 func (q *queryPage) syncInputs() {
 	m := q.current()
-	needsInput := m.id != "god-nodes" && m.id != "diagnose" && m.id != "benchmark"
-	q.inputA.SetVisible(needsInput)
+	q.inputA.SetVisible(m.needsInput)
 	q.inputA.SetPlaceholderText(m.hint)
 	q.inputB.SetVisible(m.needsB)
 	q.budget.SetVisible(m.id == "query")
@@ -207,7 +209,7 @@ func (q *queryPage) run() {
 	p.Depth = int(q.depth.Value())
 	p.Top = 20
 
-	if m.id != "god-nodes" && m.id != "diagnose" && m.id != "benchmark" && p.Question == "" {
+	if m.needsInput && p.Question == "" {
 		q.a.toast("nothing to ask")
 		return
 	}

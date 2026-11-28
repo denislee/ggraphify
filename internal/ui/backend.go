@@ -5,7 +5,6 @@ import (
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"github.com/dns/ggraphify/internal/applog"
@@ -57,7 +56,7 @@ func (a *App) checkBackend() {
 		if !ready {
 			alts = gfy.ReadyBackends(eff, model)
 		}
-		coreglib.IdleAdd(func() { a.showBackendVerdict(eff, ready, why, alts) })
+		idle(func() { a.showBackendVerdict(eff, ready, why, alts) })
 	}()
 }
 

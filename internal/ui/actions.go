@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
@@ -842,7 +843,7 @@ func namesUpTo(names []string, n int) []string {
 		return names
 	}
 	out := append([]string(nil), names[:n]...)
-	return append(out, sprintf("and %d more", len(names)-n))
+	return append(out, fmt.Sprintf("and %d more", len(names)-n))
 }
 
 // actHookInstall installs graphify's git hooks in the selected repositories.

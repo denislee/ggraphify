@@ -1,8 +1,6 @@
 package ui
 
 import (
-	"fmt"
-
 	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gdk/v4"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -11,10 +9,6 @@ import (
 // displayDefault is gdk.DisplayGetDefault with a name that reads at the call
 // site. The CSS provider is installed against it.
 func displayDefault() *gdk.Display { return gdk.DisplayGetDefault() }
-
-// sprintf is fmt.Sprintf, wrapped so this package's one formatting import
-// lives in one place.
-func sprintf(format string, args ...any) string { return fmt.Sprintf(format, args...) }
 
 // pangoEllipsizeEnd is PANGO_ELLIPSIZE_END. gotk4 exposes the Pango enums
 // through a separate module this build does not pull in, and the value is
@@ -74,7 +68,8 @@ func setClass(w gtk.Widgetter, prev *string, cur string) {
 func timeoutAdd(ms uint, f func() bool) { coreglib.TimeoutAdd(ms, f) }
 
 // idle runs f on the GTK main thread at the next iteration. Every worker
-// goroutine in this application talks back through it, and nothing else.
+// goroutine in this application talks back through it: this package has no
+// direct coreglib.IdleAdd call left.
 func idle(f func()) { coreglib.IdleAdd(f) }
 
 // wideTextFactory renders a GtkStringList entry as a full-width, non-truncated

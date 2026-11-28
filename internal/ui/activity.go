@@ -178,13 +178,7 @@ func (a *App) liveJobs() []jobs.Snapshot {
 }
 
 func (a *App) fillActivity(live []jobs.Snapshot) {
-	for {
-		child := a.activityList.FirstChild()
-		if child == nil {
-			break
-		}
-		a.activityList.Remove(child)
-	}
+	clearChildren(a.activityList)
 	a.activityRows = a.activityRows[:0]
 	for _, s := range live {
 		a.activityList.Append(a.activityRow(s))

@@ -1,7 +1,9 @@
 package ui
 
 import (
+	"fmt"
 	"os"
+	"slices"
 	"sort"
 	"strings"
 
@@ -420,7 +422,7 @@ func (p *globalPane) cycleFolder() {
 		p.a.toast("every repository is in one folder")
 		return
 	}
-	i := indexOf(p.folderPaths, p.folder)
+	i := slices.Index(p.folderPaths, p.folder)
 	if i < 0 {
 		i = 0
 	}
@@ -445,25 +447,11 @@ func (p *globalPane) refreshFolders(rows []board.Row) {
 	if p.folders == nil {
 		return
 	}
-	groups := board.Groups(rows)
-	key := groupKeyOf(len(rows), groups)
+	key, labels, paths := folderChoices(rows)
 	if key == p.folderKey {
 		return
 	}
 	p.folderKey = key
-
-	labels := make([]string, 0, len(groups)+1)
-	paths := make([]string, 0, len(groups)+1)
-	labels = append(labels, groupAllLabel+"  ("+gfy.Itoa(len(rows))+")")
-	paths = append(paths, "")
-	for _, g := range groups {
-		label := g.Label
-		if g.Depth > 0 {
-			label = "   ↳ " + label
-		}
-		labels = append(labels, label+"  ("+gfy.Itoa(g.Count)+")")
-		paths = append(paths, g.Path)
-	}
 
 	p.folderGuard = true
 	p.folders.SetModel(gtk.NewStringList(labels))
@@ -472,7 +460,7 @@ func (p *globalPane) refreshFolders(rows []board.Row) {
 
 	// A folder that has gone away cannot stay in force, or this page would
 	// show nothing and offer no way back.
-	if p.folder != "" && indexOf(paths, p.folder) < 0 {
+	if p.folder != "" && slices.Index(paths, p.folder) < 0 {
 		p.folder = ""
 		p.sig = ""
 	}
@@ -481,13 +469,7 @@ func (p *globalPane) refreshFolders(rows []board.Row) {
 
 // syncFolderDrop puts the dropdown on the folder actually in force.
 func (p *globalPane) syncFolderDrop() {
-	i := indexOf(p.folderPaths, p.folder)
-	if i < 0 {
-		i = 0
-	}
-	p.folderGuard = true
-	p.folders.SetSelected(uint(i))
-	p.folderGuard = false
+	selectFolder(p.folders, &p.folderGuard, p.folderPaths, p.folder)
 }
 
 // --- painting ----------------------------------------------------------------
@@ -532,11 +514,11 @@ func (p *globalPane) signature(members []globalMember, candidates, ungraphed []b
 		b.WriteString(r.Path)
 		b.WriteByte(',')
 	}
-	b.WriteString(sprintf("|%d", len(ungraphed)))
+	fmt.Fprintf(&b, "|%d", len(ungraphed))
 	// The ticks are on the buttons, so they are part of what this page looks
 	// like: without them a tick made between two scans would not repaint the
 	// count until something else moved.
-	b.WriteString(sprintf("|%d:%d", len(p.ticked(members)), len(p.tickedRows(candidates))))
+	fmt.Fprintf(&b, "|%d:%d", len(p.ticked(members)), len(p.tickedRows(candidates)))
 	return b.String()
 }
 
@@ -582,15 +564,15 @@ func (p *globalPane) reloadWith(members []globalMember, candidates, ungraphed []
 		size = fi.Size()
 	}
 
-	clearFlow(p.tiles)
-	p.tiles.Append(tile(sprintf("%d", len(members)), "repositories", ""))
+	clearChildren(p.tiles)
+	p.tiles.Append(tile(fmt.Sprintf("%d", len(members)), "repositories", ""))
 	p.tiles.Append(tile(shortCount(int64(nodes)), "nodes", ""))
 	p.tiles.Append(tile(shortCount(int64(edges)), "edges", ""))
-	p.tiles.Append(tile(sprintf("%d", stale), "re-extracted since", staleTileClass(stale)))
+	p.tiles.Append(tile(fmt.Sprintf("%d", stale), "re-extracted since", staleTileClass(stale)))
 	p.tiles.Append(tile(board.Bytes(size), "on disk", ""))
 
 	// The members list.
-	clearBox(p.members)
+	clearChildren(p.members)
 	shown, offBoard := 0, 0
 	for _, mem := range members {
 		if !p.showMember(mem) {
@@ -612,7 +594,7 @@ func (p *globalPane) reloadWith(members []globalMember, candidates, ungraphed []
 		p.members.Append(dimLabel("No member matches the filter."))
 	}
 	if offBoard > 0 {
-		p.members.Append(dimLabel(sprintf(
+		p.members.Append(dimLabel(fmt.Sprintf(
 			"%s in the global graph %s to no checkout on this board, so no folder can hold %s — "+
 				"switch to “%s” to see and remove %s.",
 			plural(offBoard, "member", "members"),
@@ -624,7 +606,7 @@ func (p *globalPane) reloadWith(members []globalMember, candidates, ungraphed []
 	p.memHead.SetText("In the global graph — " + countOf(shown, len(members)))
 
 	// The candidates list.
-	clearBox(p.candidates)
+	clearChildren(p.candidates)
 	listed, matched := 0, 0
 	for i := range candidates {
 		r := candidates[i]
@@ -639,7 +621,7 @@ func (p *globalPane) reloadWith(members []globalMember, candidates, ungraphed []
 		p.candidates.Append(p.candidateRow(r))
 	}
 	if matched > listed {
-		p.candidates.Append(dimLabel(sprintf(
+		p.candidates.Append(dimLabel(fmt.Sprintf(
 			"…and %d more. Narrow by folder or type in the filter box — “All” ticks only what is listed.",
 			matched-listed)))
 	}
@@ -655,7 +637,7 @@ func (p *globalPane) reloadWith(members []globalMember, candidates, ungraphed []
 		}
 	}
 	if noGraph > 0 {
-		p.candidates.Append(dimLabel(sprintf(
+		p.candidates.Append(dimLabel(fmt.Sprintf(
 			"%s no graph to merge — extract or update %s first.",
 			plural(noGraph, "repository here has", "repositories here have"),
 			map[bool]string{true: "it", false: "them"}[noGraph == 1])))
@@ -704,7 +686,7 @@ func (p *globalPane) memberRow(m globalMember) gtk.Widgetter {
 	text.Append(title)
 	text.Append(subtitle)
 
-	facts := sprintf("%s n / %s e", shortCount(int64(m.entry.Nodes)), shortCount(int64(m.entry.Edges)))
+	facts := fmt.Sprintf("%s n / %s e", shortCount(int64(m.entry.Nodes)), shortCount(int64(m.entry.Edges)))
 	if !m.entry.AddedAt.IsZero() {
 		facts += " · merged " + board.Age(m.entry.AddedAt)
 	}
@@ -769,7 +751,7 @@ func (p *globalPane) candidateRow(r board.Row) gtk.Widgetter {
 	text.Append(title)
 	text.Append(subtitle)
 
-	facts := dimLabel(sprintf("%s n / %s e · %s",
+	facts := dimLabel(fmt.Sprintf("%s n / %s e · %s",
 		shortCount(int64(r.Graph.Nodes)), shortCount(int64(r.Graph.Links)),
 		board.Age(r.Graph.BuiltAt)))
 
@@ -865,7 +847,7 @@ func (p *globalPane) syncActionCounts(members []globalMember, candidates []board
 			b.SetSensitive(false)
 			return
 		}
-		b.SetLabel(sprintf("%s (%d)", verb, n))
+		b.SetLabel(fmt.Sprintf("%s (%d)", verb, n))
 		b.SetSensitive(true)
 	}
 	setCount(p.addBtn, "Add", cand)
@@ -882,9 +864,9 @@ func (p *globalPane) syncActionCounts(members []globalMember, candidates []board
 // countOf is "12" when nothing is filtered and "5 of 12" when something is.
 func countOf(shown, total int) string {
 	if shown == total {
-		return sprintf("%d", total)
+		return fmt.Sprintf("%d", total)
 	}
-	return sprintf("%d of %d", shown, total)
+	return fmt.Sprintf("%d of %d", shown, total)
 }
 
 // ticked filters a member list to what is checked, and tickedRows does the

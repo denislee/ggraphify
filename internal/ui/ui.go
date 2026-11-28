@@ -19,6 +19,7 @@ package ui
 import (
 	"context"
 	"errors"
+	"fmt"
 	"io/fs"
 	"log"
 	"os"
@@ -477,11 +478,7 @@ func (a *App) activate() {
 		MeteredLanes: set.MeteredLanes,
 		LocalLanes:   set.LocalLanes,
 		LogBytes:     set.LogBytes,
-		// Two refusals, both before anything is queued: a command that needs
-		// a graph there is not, and a local job whose model server is down
-		// and unstartable from here. The second is the lifecycle's verdict
-		// brought forward — see jobs.RequireLocalServer — and it reads the
-		// same setting the lifecycle does, live, for activate's own reason.
+		// Precheck: see the note above a.precheck.
 		Precheck:   a.precheck,
 		LocalLease: a.leaseOllama,
 	})
@@ -801,7 +798,7 @@ func (a *App) refresh(full bool) {
 		if err == nil && st != nil {
 			pruneBaselines(st, rows)
 		}
-		coreglib.IdleAdd(func() {
+		idle(func() {
 			a.refreshing = false
 			if err != nil {
 				applog.Errorf("scan failed: %v", err)
@@ -1141,7 +1138,7 @@ func (a *App) refreshStatus() {
 // banner when the version is not the one the argv builders were written for.
 func (a *App) probeVersion() {
 	v := gfy.Probe(context.TODO())
-	coreglib.IdleAdd(func() {
+	idle(func() {
 		a.version = v
 		if v.Found {
 			applog.Infof("graphify %s at %s", v.Number, v.Bin)
@@ -1183,7 +1180,7 @@ func (a *App) pumpJobs() {
 			continue
 		}
 		ev := ev
-		coreglib.IdleAdd(func() { a.onJobEvent(ev) })
+		idle(func() { a.onJobEvent(ev) })
 	}
 }
 
@@ -1446,7 +1443,7 @@ func (a *App) ackDrift(repo string, since time.Time) {
 		// walk this rescan produced rather than about what the board will
 		// derive from it afterwards.
 		restampBehind(repo, out, head, d)
-		coreglib.IdleAdd(func() {
+		idle(func() {
 			delete(a.settling, repo)
 			st.SetDriftBaseline(repo, b)
 			a.graphs.Invalidate(repo)
@@ -1533,7 +1530,7 @@ func (a *App) toast(msg string) {
 }
 
 func (a *App) toastf(format string, args ...any) {
-	a.toast(sprintf(format, args...))
+	a.toast(fmt.Sprintf(format, args...))
 }
 
 // announceCorruptState says so when state.json could not be parsed at start-up

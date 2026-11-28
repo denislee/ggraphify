@@ -2,6 +2,7 @@ package ui
 
 import (
 	"context"
+	"slices"
 	"strings"
 	"time"
 
@@ -201,7 +202,7 @@ func (a *App) settingsOpenCode() *adw.PreferencesGroup {
 		// A model chosen before this build's catalogue knew it — or after the
 		// plan dropped it — stays selectable rather than being silently
 		// replaced by whatever happens to be first in the list.
-		if want != "" && indexOf(ids, want) < 0 {
+		if want != "" && slices.Index(ids, want) < 0 {
 			ids = append(ids, want)
 			names = append(names, want+" — not in the catalogue; the gateway decides")
 		}
@@ -215,7 +216,7 @@ func (a *App) settingsOpenCode() *adw.PreferencesGroup {
 
 		filling = true
 		model.SetModel(gtk.NewStringList(names))
-		if i := indexOf(ids, want); i >= 0 {
+		if i := slices.Index(ids, want); i >= 0 {
 			model.SetSelected(uint(i))
 		}
 		filling = false

@@ -8,7 +8,6 @@ import (
 	"time"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
-	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"github.com/dns/ggraphify/internal/applog"
@@ -89,7 +88,7 @@ func (a *App) refreshUsage() {
 		if err == nil && scanned > 0 {
 			applog.Debugf("usage: %d transcripts read in %v", scanned, time.Since(t0).Round(time.Millisecond))
 		}
-		coreglib.IdleAdd(func() {
+		idle(func() {
 			a.usageBusy = false
 			a.usageAccts = accounts
 			if err != nil {
@@ -662,7 +661,7 @@ func (p *usagePane) render(force bool) {
 		p.head.SetText(fmt.Sprintf("%d uses over %d days — %s", s.Events, s.Days, p.row.Name))
 	}
 
-	clearFlow(p.tiles)
+	clearChildren(p.tiles)
 	p.tiles.Append(usageTile(fmt.Sprint(s.ByTool[usage.Graphify]), "graphify calls"))
 	p.tiles.Append(usageTile(fmt.Sprint(s.ByTool[usage.Graft]), "graft calls"))
 	// The denominator the rest of the page does not have: every session the
@@ -696,7 +695,7 @@ func (p *usagePane) render(force bool) {
 
 	p.timeline.SetText(usageTimeline(s))
 
-	clearBox(p.verbs)
+	clearChildren(p.verbs)
 	p.verbs.Append(verbColumn("graphify", s.Verbs[usage.Graphify]))
 	p.verbs.Append(verbColumn("graft", s.Verbs[usage.Graft]))
 
@@ -704,7 +703,7 @@ func (p *usagePane) render(force bool) {
 	// the answer is the row the board already has selected.
 	p.where.(*gtk.Box).SetVisible(repo == "")
 	if repo == "" {
-		clearBox(p.whereBox)
+		clearChildren(p.whereBox)
 		if len(s.Repos) == 0 {
 			p.whereBox.Append(dimLabel("Nothing yet. A repository appears here once an agent has run either tool in it."))
 		}
@@ -718,7 +717,7 @@ func (p *usagePane) render(force bool) {
 
 	p.fillSessions(repo, rolls)
 
-	clearBox(p.recent)
+	clearChildren(p.recent)
 	if len(events) == 0 {
 		p.recent.Append(dimLabel("Nothing recorded here yet."))
 	}
@@ -750,7 +749,7 @@ func (p *usagePane) fillRecs(s usage.Summary, repo string) {
 	p.targets = autoFixTargets(recs)
 	p.syncFixAll()
 
-	clearBox(p.recs)
+	clearChildren(p.recs)
 	if len(recs) == 0 {
 		switch {
 		case s.Events == 0 && repo != "":
@@ -885,7 +884,7 @@ func (p *usagePane) recButton(r usage.Rec) *gtk.Button {
 func (p *usagePane) fillFails(s usage.Summary) {
 	blocked := usage.Blockages(p.a.allRows(), s, 8)
 
-	clearBox(p.fails)
+	clearChildren(p.fails)
 	if len(blocked) == 0 {
 		switch s.Events {
 		case 0:
@@ -1184,10 +1183,10 @@ func verbColumn(title string, counts []usage.Count) gtk.Widgetter {
 	// The bars are scaled to the busiest REAL subcommand, not to the busiest
 	// row. A hook that injected eleven thousand times would otherwise flatten
 	// every command an agent actually chose to run into a single block.
-	max := 0
+	peak := 0
 	for _, c := range counts {
-		if c.Name != hookVerbName && c.Count > max {
-			max = c.Count
+		if c.Name != hookVerbName && c.Count > peak {
+			peak = c.Count
 		}
 	}
 	counts = hookLast(counts)
@@ -1195,7 +1194,7 @@ func verbColumn(title string, counts []usage.Count) gtk.Widgetter {
 		if i >= 8 {
 			break
 		}
-		width := 1 + c.Count*12/maxInt(max, 1)
+		width := 1 + c.Count*12/max(peak, 1)
 		if width > 13 {
 			width = 13 // the hook row, pinned to full width rather than off the page
 		}
@@ -1280,7 +1279,7 @@ const usageSessions = 16
 // are the denominator — a list of only the sessions that used something cannot
 // answer "and how many did not".
 func (p *usagePane) fillSessions(repo string, rolls []usage.SessionRoll) {
-	clearBox(p.sessions)
+	clearChildren(p.sessions)
 	if len(rolls) == 0 {
 		if repo == "" {
 			p.sessions.Append(dimLabel("No Claude Code session in this window. The list is read from the transcripts of every account on this machine."))
@@ -1430,24 +1429,19 @@ func dimLabel(s string) *gtk.Label {
 	return l
 }
 
-// clearFlow empties a flow box, which does not share GtkBox's Remove.
-func clearFlow(f *gtk.FlowBox) {
-	for child := f.FirstChild(); child != nil; child = f.FirstChild() {
-		f.Remove(child)
+// clearChildren empties any GTK container whose FirstChild/Remove pair has the
+// common signature — GtkBox, GtkListBox, GtkFlowBox and GtkGrid all do.
+func clearChildren(parent interface {
+	FirstChild() gtk.Widgetter
+	Remove(child gtk.Widgetter)
+}) {
+	for {
+		c := parent.FirstChild()
+		if c == nil {
+			break
+		}
+		parent.Remove(c)
 	}
-}
-
-func clearBox(b *gtk.Box) {
-	for child := b.FirstChild(); child != nil; child = b.FirstChild() {
-		b.Remove(child)
-	}
-}
-
-func maxInt(a, b int) int {
-	if a > b {
-		return a
-	}
-	return b
 }
 
 // shortCount is the compact form big token counts are read in.

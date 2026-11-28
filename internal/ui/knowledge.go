@@ -1,8 +1,6 @@
 package ui
 
 import (
-	coreglib "github.com/diamondburned/gotk4/pkg/core/glib"
-
 	"github.com/dns/ggraphify/internal/applog"
 	"github.com/dns/ggraphify/internal/board"
 	"github.com/dns/ggraphify/internal/discover"
@@ -33,7 +31,7 @@ func (a *App) syncIndex(rows []board.Row) {
 	snap := append([]board.Row(nil), rows...)
 	go func() {
 		n, wrote, err := knowledge.Sync(base, snap)
-		coreglib.IdleAdd(func() {
+		idle(func() {
 			a.indexing = false
 			switch {
 			case err != nil:

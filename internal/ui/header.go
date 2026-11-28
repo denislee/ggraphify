@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -296,27 +297,11 @@ func (a *App) refreshGroups(rows []board.Row) {
 	if a.groupDrop == nil {
 		return
 	}
-	groups := board.Groups(rows)
-	key := groupKeyOf(len(rows), groups)
+	key, labels, paths := folderChoices(rows)
 	if key == a.groupKey {
 		return
 	}
 	a.groupKey = key
-
-	labels := make([]string, 0, len(groups)+1)
-	paths := make([]string, 0, len(groups)+1)
-	labels = append(labels, groupAllLabel+"  ("+gfy.Itoa(len(rows))+")")
-	paths = append(paths, "")
-	for _, g := range groups {
-		label := g.Label
-		if g.Depth > 0 {
-			// A subdirectory is shown under its root rather than as a second
-			// absolute path: the indent is what says "inside the one above".
-			label = "   ↳ " + label
-		}
-		labels = append(labels, label+"  ("+gfy.Itoa(g.Count)+")")
-		paths = append(paths, g.Path)
-	}
 
 	a.groupGuard = true
 	a.groupDrop.SetModel(gtk.NewStringList(labels))
@@ -326,7 +311,7 @@ func (a *App) refreshGroups(rows []board.Row) {
 	// A folder that has gone away — a root removed from settings, or a
 	// subdirectory whose last checkout was deleted — cannot stay in force, or
 	// the board would show nothing and offer no way back.
-	if a.groupID != "" && indexOf(paths, a.groupID) < 0 {
+	if a.groupID != "" && slices.Index(paths, a.groupID) < 0 {
 		a.groupID = ""
 		a.persistFilter()
 		if a.cfilt != nil {
@@ -341,13 +326,42 @@ func (a *App) syncGroupDrop() {
 	if a.groupDrop == nil {
 		return
 	}
-	i := indexOf(a.groupPaths, a.groupID)
+	selectFolder(a.groupDrop, &a.groupGuard, a.groupPaths, a.groupID)
+}
+
+// folderChoices is a folder dropdown's content for the board's rows: "all"
+// first, then every folder with its count, a subdirectory indented under its
+// root — and the key that says whether any of it moved. The board's filter
+// bar and the global-graph page both offer this one list.
+func folderChoices(rows []board.Row) (key string, labels, paths []string) {
+	groups := board.Groups(rows)
+	labels = make([]string, 0, len(groups)+1)
+	paths = make([]string, 0, len(groups)+1)
+	labels = append(labels, groupAllLabel+"  ("+gfy.Itoa(len(rows))+")")
+	paths = append(paths, "")
+	for _, g := range groups {
+		label := g.Label
+		if g.Depth > 0 {
+			// A subdirectory is shown under its root rather than as a second
+			// absolute path: the indent is what says "inside the one above".
+			label = "   ↳ " + label
+		}
+		labels = append(labels, label+"  ("+gfy.Itoa(g.Count)+")")
+		paths = append(paths, g.Path)
+	}
+	return groupKeyOf(len(rows), groups), labels, paths
+}
+
+// selectFolder puts a folder dropdown on cur ("all" when it is not listed),
+// with guard set so the dropdown's own handler ignores the change.
+func selectFolder(d *gtk.DropDown, guard *bool, paths []string, cur string) {
+	i := slices.Index(paths, cur)
 	if i < 0 {
 		i = 0
 	}
-	a.groupGuard = true
-	a.groupDrop.SetSelected(uint(i))
-	a.groupGuard = false
+	*guard = true
+	d.SetSelected(uint(i))
+	*guard = false
 }
 
 // cycleGroup is what F does: step through the folders, ending back at all.
@@ -356,10 +370,7 @@ func (a *App) cycleGroup() {
 		a.toast("every repository is in one folder")
 		return
 	}
-	i := indexOf(a.groupPaths, a.groupID)
-	if i < 0 {
-		i = 0
-	}
+	i := max(slices.Index(a.groupPaths, a.groupID), 0)
 	next := a.groupPaths[(i+1)%len(a.groupPaths)]
 	a.setGroup(next)
 	if next == "" {
@@ -397,15 +408,6 @@ func groupKeyOf(rows int, groups []board.Group) string {
 		b.WriteString(gfy.Itoa(g.Count))
 	}
 	return b.String()
-}
-
-func indexOf(list []string, v string) int {
-	for i, s := range list {
-		if s == v {
-			return i
-		}
-	}
-	return -1
 }
 
 // activeFilter is the state currently filtered on, or "".

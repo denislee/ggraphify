@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"fmt"
 	"os"
 	"runtime"
 	"strings"
@@ -219,19 +220,19 @@ func (a *App) diagnostics() string {
 		line("graphify", "NOT FOUND — "+a.version.Err)
 	}
 	line("platform", runtime.GOOS+"/"+runtime.GOARCH+", Go "+runtime.Version())
-	line("gtk", sprintf("%d.%d.%d, libadwaita %d.%d.%d",
+	line("gtk", fmt.Sprintf("%d.%d.%d, libadwaita %d.%d.%d",
 		gtk.GetMajorVersion(), gtk.GetMinorVersion(), gtk.GetMicroVersion(),
 		adw.GetMajorVersion(), adw.GetMinorVersion(), adw.GetMicroVersion()))
 	line("session", envOr("XDG_SESSION_TYPE", "?")+", desktop "+envOr("XDG_CURRENT_DESKTOP", "?")+
 		", renderer "+envOr("GSK_RENDERER", "default"))
 	line("state file", a.opts.Store.Path())
-	line("roots", strings.Join(a.opts.Roots, ", ")+sprintf("  (depth %d)", a.opts.Depth))
+	line("roots", strings.Join(a.opts.Roots, ", ")+fmt.Sprintf("  (depth %d)", a.opts.Depth))
 	line("graph storage", describeOut(outName, outBase))
 	line("backend", describeBackend(set))
-	line("lanes", sprintf("%d free / %d metered / %d local", free, metered, localLanes))
-	line("board", sprintf("%d repos, %d graphed, %d fresh, %d stale, %d unlabeled, %d broken, %d behind HEAD",
+	line("lanes", fmt.Sprintf("%d free / %d metered / %d local", free, metered, localLanes))
+	line("board", fmt.Sprintf("%d repos, %d graphed, %d fresh, %d stale, %d unlabeled, %d broken, %d behind HEAD",
 		c.Repos, c.Graphed, c.Fresh, c.Stale, c.Raw, c.Broken, c.Behind))
-	line("queue", sprintf("%d running, %d queued", running, queued))
+	line("queue", fmt.Sprintf("%d running, %d queued", running, queued))
 	line("auto-fix", a.describeAutoFix(set))
 
 	b.WriteString("\n## Claude Code integration\n\n```\n")
@@ -248,7 +249,7 @@ func (a *App) diagnostics() string {
 			b.WriteString("  ")
 			b.WriteString(h.Status)
 			if h.Exit != 0 {
-				b.WriteString(sprintf(" (%d)", h.Exit))
+				fmt.Fprintf(&b, " (%d)", h.Exit)
 			}
 			b.WriteString("  ")
 			b.WriteString(shortDur(time.Duration(h.Duration * float64(time.Second))))
@@ -275,9 +276,9 @@ func (a *App) describeAutoFix(set store.Settings) string {
 	}
 	s := "on"
 	if a.autofix != nil {
-		s += sprintf(", %d in flight", a.autofix.Running())
+		s += fmt.Sprintf(", %d in flight", a.autofix.Running())
 	}
-	s += sprintf(", max %d, cooldown %ds, %d attempts",
+	s += fmt.Sprintf(", max %d, cooldown %ds, %d attempts",
 		autoFixOr(set.AutoFixMax, autofix.DefaultMax),
 		autoFixOr(set.AutoFixCooldown, int(autofix.DefaultCooldown/time.Second)),
 		autoFixOr(set.AutoFixAttempts, autofix.DefaultAttempts))

@@ -528,13 +528,7 @@ func (d *detailPane) loadOverview() {
 
 	// Rebuild the fact grid. It is a dozen labels and happens on selection,
 	// not on a tick, so a rebuild is cheaper than diffing it.
-	for {
-		child := d.ovFacts.FirstChild()
-		if child == nil {
-			break
-		}
-		d.ovFacts.Remove(child)
-	}
+	clearChildren(d.ovFacts)
 	g := r.Graph
 	row := 0
 	fact := func(k, v, class string) {
@@ -733,13 +727,7 @@ func (d *detailPane) loadWiki() {
 	if d.row == nil {
 		return
 	}
-	for {
-		child := d.wikiList.FirstChild()
-		if child == nil {
-			break
-		}
-		d.wikiList.Remove(child)
-	}
+	clearChildren(d.wikiList)
 	dir := filepath.Join(d.row.Graph.Out, "wiki")
 	ents, err := os.ReadDir(dir)
 	if err != nil {
@@ -898,13 +886,7 @@ func (d *detailPane) scrollLogToEnd() {
 }
 
 func (d *detailPane) loadHistory() {
-	for {
-		child := d.histBox.FirstChild()
-		if child == nil {
-			break
-		}
-		d.histBox.Remove(child)
-	}
+	clearChildren(d.histBox)
 	n := 0
 	for _, h := range d.a.opts.Store.History() {
 		if h.Repo != d.row.Path {

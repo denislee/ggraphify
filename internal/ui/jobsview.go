@@ -218,13 +218,7 @@ func (v *jobsView) reload() {
 	snaps := v.a.runner.Snapshot()
 	v.rows = snaps
 	v.bars = map[uint64]*gtk.ProgressBar{}
-	for {
-		child := v.list.FirstChild()
-		if child == nil {
-			break
-		}
-		v.list.Remove(child)
-	}
+	clearChildren(v.list)
 	selIdx := -1
 	for i, s := range snaps {
 		if s.ID == v.sel {

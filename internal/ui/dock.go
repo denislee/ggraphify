@@ -2,6 +2,7 @@ package ui
 
 import (
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -274,8 +275,8 @@ func (d *dockPane) dockEntries() []dockEntry {
 			done = append(done, s)
 		}
 	}
-	reverseSnaps(running)
-	reverseSnaps(queued)
+	slices.Reverse(running)
+	slices.Reverse(queued)
 
 	lanes := d.laneUse(running)
 	out := []dockEntry{{header: "Running", count: len(running), note: lanes.String()}}
@@ -429,12 +430,6 @@ func outcomeNote(done []jobs.Snapshot) string {
 	return strings.Join(parts, " · ")
 }
 
-func reverseSnaps(s []jobs.Snapshot) {
-	for i, j := 0, len(s)-1; i < j; i, j = i+1, j-1 {
-		s[i], s[j] = s[j], s[i]
-	}
-}
-
 // reloadJobs rebuilds the strip when the set of jobs has moved, and does
 // nothing at all when it has not. It is called on every job event and on the
 // one-second tick, so "does nothing" is the case that has to be cheap.
@@ -469,13 +464,7 @@ func (d *dockPane) reloadJobsWith(entries []dockEntry) {
 	}
 	d.key = key
 
-	for {
-		child := d.jobsList.FirstChild()
-		if child == nil {
-			break
-		}
-		d.jobsList.Remove(child)
-	}
+	clearChildren(d.jobsList)
 	d.rows = d.rows[:0]
 	total := 0
 	for _, e := range entries {
