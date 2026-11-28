@@ -1,6 +1,7 @@
 package ringbuf
 
 import (
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -170,7 +171,7 @@ func TestCarriageReturnRedrawsOneLine(t *testing.T) {
 	b := New(0)
 	b.WriteString("$ graft build --deep /home/dns/git/pulumi\n")
 	for i := 1; i <= 444; i++ {
-		b.WriteString("\rreading concepts " + itoa(i) + "/444: some/package/file.go        ")
+		b.WriteString("\rreading concepts " + strconv.Itoa(i) + "/444: some/package/file.go        ")
 	}
 	got := b.String()
 	if n := strings.Count(got, "reading concepts"); n != 1 {
@@ -221,7 +222,7 @@ func TestTailBytesSurvivesANewlineFreeStream(t *testing.T) {
 	b := New(0)
 	b.WriteString("$ graft build --deep /repo\n")
 	for i := 0; i < 20000; i++ {
-		b.WriteString("\rsummarizing " + itoa(i) + "/20000: " + strings.Repeat("y", 60))
+		b.WriteString("\rsummarizing " + strconv.Itoa(i) + "/20000: " + strings.Repeat("y", 60))
 	}
 	if got := b.TailBytes(8 << 10); got == "" {
 		t.Fatal("TailBytes returned nothing to persist")
@@ -276,9 +277,9 @@ func TestTeeSeesEveryByteDespiteEviction(t *testing.T) {
 	b.SetTee(&tee)
 	var want strings.Builder
 	for i := 0; i < 500; i++ {
-		line := "line " + itoa(i) + " with padding\n"
+		line := "line " + strconv.Itoa(i) + " with padding\n"
 		if i%7 == 0 {
-			line = "progress " + itoa(i) + "\r"
+			line = "progress " + strconv.Itoa(i) + "\r"
 		}
 		want.WriteString(line)
 		b.WriteString(line)

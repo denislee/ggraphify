@@ -1,6 +1,9 @@
 package graphstate
 
-import "strings"
+import (
+	"strconv"
+	"strings"
+)
 
 // Issue is one concrete thing wrong with a repository's graph, in the terms a
 // remedy can be chosen from.
@@ -113,14 +116,14 @@ func (g Graph) Issues() []Issue {
 	case !g.Labeled:
 		out = append(out, Issue{
 			Code: IssueUnnamed,
-			What: itoa(g.Communities) + " communities carry placeholder names",
+			What: strconv.Itoa(g.Communities) + " communities carry placeholder names",
 			Why:  "\"Community 214\" tells a reader nothing; the names are what the report is for",
 		})
 	}
 	if g.Communities > 0 && g.Labeled && g.HubNamed >= hubThreshold(g.Communities) {
 		out = append(out, Issue{
 			Code: IssueHubNamed,
-			What: itoa(g.HubNamed) + " of " + itoa(g.Communities) + " communities are named after their hub symbol, not by the LLM",
+			What: strconv.Itoa(g.HubNamed) + " of " + strconv.Itoa(g.Communities) + " communities are named after their hub symbol, not by the LLM",
 			Why:  "a rebuild re-clusters and graphify names every changed community after its top symbol (testing.T, .Return) — names that say nothing about what the code does",
 		})
 	}

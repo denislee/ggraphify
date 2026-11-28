@@ -887,8 +887,8 @@ func (p *usagePane) fillFails(s usage.Summary) {
 
 	clearBox(p.fails)
 	if len(blocked) == 0 {
-		switch {
-		case s.Events == 0:
+		switch s.Events {
+		case 0:
 			p.fails.Append(dimLabel("No call was made here in this window, so none could fail."))
 		default:
 			p.fails.Append(dimLabel("Every call either tool made in this window came back usable."))

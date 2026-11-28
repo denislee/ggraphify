@@ -9,6 +9,7 @@ package board
 import (
 	"runtime"
 	"sort"
+	"strconv"
 	"sync"
 	"time"
 
@@ -342,13 +343,13 @@ func Age(t time.Time) string {
 	case d < time.Minute:
 		return "now"
 	case d < time.Hour:
-		return itoa(int(d.Minutes())) + "m"
+		return strconv.Itoa(int(d.Minutes())) + "m"
 	case d < 24*time.Hour:
-		return itoa(int(d.Hours())) + "h"
+		return strconv.Itoa(int(d.Hours())) + "h"
 	case d < 365*24*time.Hour:
-		return itoa(int(d.Hours()/24)) + "d"
+		return strconv.Itoa(int(d.Hours()/24)) + "d"
 	}
-	return itoa(int(d.Hours()/24/365)) + "y"
+	return strconv.Itoa(int(d.Hours()/24/365)) + "y"
 }
 
 // Bytes renders a size the way a column should: three significant figures at
@@ -359,7 +360,7 @@ func Bytes(n int64) string {
 	}
 	const unit = 1024
 	if n < unit {
-		return itoa(int(n)) + " B"
+		return strconv.Itoa(int(n)) + " B"
 	}
 	div, exp := int64(unit), 0
 	for m := n / unit; m >= unit && exp < 4; m /= unit {
@@ -368,31 +369,9 @@ func Bytes(n int64) string {
 	}
 	whole := n / div
 	frac := (n % div) * 10 / div
-	s := itoa(int(whole))
+	s := strconv.Itoa(int(whole))
 	if whole < 10 {
-		s += "." + itoa(int(frac))
+		s += "." + strconv.Itoa(int(frac))
 	}
 	return s + " " + [...]string{"KB", "MB", "GB", "TB", "PB"}[exp]
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var d [20]byte
-	i := len(d)
-	for n > 0 {
-		i--
-		d[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		d[i] = '-'
-	}
-	return string(d[i:])
 }

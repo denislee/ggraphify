@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -270,9 +271,9 @@ func scanBlob(nodes, links int) []byte {
 			b.WriteByte(',')
 		}
 		b.WriteString(`{"id":"n`)
-		b.WriteString(itoa(i))
+		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`","label":"a\"b [x] {y} \\ `)
-		b.WriteString(itoa(i))
+		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`"}`)
 	}
 	b.WriteString(`],"links":[`)

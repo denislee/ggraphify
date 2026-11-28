@@ -139,10 +139,10 @@ func InspectClaudeIn(v Version, sel string) ClaudeSetup {
 		s.add("graphify", CheckBad, "Not found or would not run: "+v.Err+
 			". Install it first — the skill is written by `graphify install`.", false)
 	case !v.Supported():
-		s.add("graphify", CheckWarn, v.Number+" at "+Bin()+
+		s.add("graphify", CheckWarn, v.Number+" at "+v.Bin+
 			" — ggraphify's command builders target "+BuiltAgainst+".", false)
 	default:
-		s.add("graphify", CheckOK, v.Number+" at "+Bin(), false)
+		s.add("graphify", CheckOK, v.Number+" at "+v.Bin, false)
 	}
 
 	// 2. The Claude Code CLI. Not required for the skill to be installed —

@@ -13,6 +13,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"time"
 
@@ -158,13 +159,13 @@ func (g Graph) DriftString() string {
 	}
 	var parts []string
 	if g.DriftAdded > 0 {
-		parts = append(parts, "+"+itoa(g.DriftAdded))
+		parts = append(parts, "+"+strconv.Itoa(g.DriftAdded))
 	}
 	if g.DriftChanged > 0 {
-		parts = append(parts, "~"+itoa(g.DriftChanged))
+		parts = append(parts, "~"+strconv.Itoa(g.DriftChanged))
 	}
 	if g.DriftRemoved > 0 {
-		parts = append(parts, "−"+itoa(g.DriftRemoved))
+		parts = append(parts, "−"+strconv.Itoa(g.DriftRemoved))
 	}
 	if g.NeedsUpdate {
 		parts = append(parts, "needs-extract")
@@ -632,26 +633,4 @@ func isPlaceholder(s string) bool {
 		}
 	}
 	return true
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var d [20]byte
-	i := len(d)
-	for n > 0 {
-		i--
-		d[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		d[i] = '-'
-	}
-	return string(d[i:])
 }

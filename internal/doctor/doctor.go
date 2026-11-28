@@ -23,6 +23,7 @@ package doctor
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -198,7 +199,7 @@ func storageCheck(opts Options) Check {
 		return Check{
 			Name:  "out_base",
 			Value: "in-tree",
-			Detail: itoa(graphed) + " graph(s), each inside its own checkout — already discoverable " +
+			Detail: strconv.Itoa(graphed) + " graph(s), each inside its own checkout — already discoverable " +
 				"from the repository it describes, so there is no index to publish",
 			Level: OK,
 		}
@@ -215,7 +216,7 @@ func storageCheck(opts Options) Check {
 	case len(ix.Entries) == 0:
 		return Check{
 			Name: "out_base", Value: gfy.Tilde(opts.OutBase), Level: Bad,
-			Detail: itoa(graphed) + " graph(s) live here and nothing points back at them from the " +
+			Detail: strconv.Itoa(graphed) + " graph(s) live here and nothing points back at them from the " +
 				"checkouts they describe; " + gfy.Tilde(path) + " has not been written",
 			Do: "ggraphify-scan -index",
 		}
@@ -229,12 +230,12 @@ func storageCheck(opts Options) Check {
 			missing++
 		}
 	}
-	detail := itoa(graphed) + " graph(s), " + itoa(len(ix.Entries)) + " in " + gfy.Tilde(path) +
+	detail := strconv.Itoa(graphed) + " graph(s), " + strconv.Itoa(len(ix.Entries)) + " in " + gfy.Tilde(path) +
 		", written " + age(ix.Generated) + " ago"
 	if missing > 0 {
 		return Check{
 			Name: "out_base", Value: gfy.Tilde(opts.OutBase), Level: Warn,
-			Detail: detail + "; " + itoa(missing) + " graphed checkout(s) are not in it",
+			Detail: detail + "; " + strconv.Itoa(missing) + " graphed checkout(s) are not in it",
 			Do:     "ggraphify-scan -index",
 		}
 	}
@@ -246,7 +247,7 @@ func storageCheck(opts Options) Check {
 
 func stalenessCheck(opts Options) Check {
 	c := board.Summarize(opts.Rows)
-	value := itoa(c.Behind) + " of " + itoa(c.Graphed) + " graphs behind HEAD"
+	value := strconv.Itoa(c.Behind) + " of " + strconv.Itoa(c.Graphed) + " graphs behind HEAD"
 	if c.Behind == 0 {
 		return Check{Name: "staleness", Value: value, Level: OK}
 	}
@@ -333,7 +334,7 @@ func tierCheck(opts Options) Check {
 		return Check{Name: "semantic tier", Value: "no graph to measure", Level: Warn}
 	}
 	pct := semantic * 100 / files
-	value := itoa(pct) + "% of " + itoa(files) + " files carry a semantic hash"
+	value := strconv.Itoa(pct) + "% of " + strconv.Itoa(files) + " files carry a semantic hash"
 	switch {
 	case semantic == 0:
 		return Check{
@@ -345,7 +346,7 @@ func tierCheck(opts Options) Check {
 	case ast > 0:
 		return Check{
 			Name: "semantic tier", Value: value, Level: Warn,
-			Detail: itoa(ast) + " of " + itoa(graphs) + " graphs are AST-only",
+			Detail: strconv.Itoa(ast) + " of " + strconv.Itoa(graphs) + " graphs are AST-only",
 			Do:     "run the metered pass on the ones that matter; the rest stay free and structural",
 		}
 	}
@@ -401,16 +402,14 @@ func age(t time.Time) string {
 	d := time.Since(t)
 	switch {
 	case d < time.Minute:
-		return itoa(int(d.Seconds())) + "s"
+		return strconv.Itoa(int(d.Seconds())) + "s"
 	case d < time.Hour:
-		return itoa(int(d.Minutes())) + "m"
+		return strconv.Itoa(int(d.Minutes())) + "m"
 	case d < 24*time.Hour:
-		return itoa(int(d.Hours())) + "h"
+		return strconv.Itoa(int(d.Hours())) + "h"
 	}
-	return itoa(int(d.Hours()/24)) + "d"
+	return strconv.Itoa(int(d.Hours()/24)) + "d"
 }
-
-func itoa(n int) string { return gfy.Itoa(n) }
 
 // ExpandBase is the out-base as a path on disk, for a caller holding the raw
 // setting. It is here so the command and the board expand it identically.

@@ -43,8 +43,18 @@ type BackendChoice struct {
 //
 // It probes ports and reads the filesystem, so it belongs off a UI thread.
 func BackendChoices(owner, model string) []BackendChoice {
+	return backendChoices(owner, model, nil)
+}
+
+// backendChoices is BackendChoices with an optional name whose verdict is
+// skipped: a caller that is going to discard that entry does not need it
+// probed, and some of these probes open a port.
+func backendChoices(owner, model string, skip *string) []BackendChoice {
 	var out []BackendChoice
 	add := func(name, label string) {
+		if skip != nil && name == *skip {
+			return
+		}
 		c := BackendChoice{Name: name, Label: label, Local: IsLocalBackend(name)}
 		switch {
 		case IsOpenCodeBackend(name):
@@ -94,8 +104,8 @@ func BackendChoices(owner, model string) []BackendChoice {
 func ReadyBackends(except, model string) []BackendChoice {
 	except = strings.TrimSpace(except)
 	var out []BackendChoice
-	for _, c := range BackendChoices(except, model) {
-		if !c.Ready || c.Name == except {
+	for _, c := range backendChoices(except, model, &except) {
+		if !c.Ready {
 			continue
 		}
 		out = append(out, c)

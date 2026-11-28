@@ -252,15 +252,7 @@ func ClaudeCLIEnv(e Env, backend string) Env {
 // paths that have an argv but no longer the Params it came from — a retry of a
 // finished job, say. Returns "" when the command carries no --backend.
 func ArgvBackend(argv []string) string {
-	for i, a := range argv {
-		if a == "--backend" && i+1 < len(argv) {
-			return argv[i+1]
-		}
-		if v, ok := strings.CutPrefix(a, "--backend="); ok {
-			return v
-		}
-	}
-	return ""
+	return argvValue(argv, "--backend")
 }
 
 // ClaudeCLIModelFor reports the model a claude-cli job will actually run on,
@@ -290,15 +282,7 @@ func ClaudeCLIModelFor(overlay Env, model string) (value, origin string) {
 // from an environment variable rather than from the flag, and the environment
 // is composed fresh each time while the argv is what was persisted.
 func ArgvModel(argv []string) string {
-	for i, a := range argv {
-		if a == "--model" && i+1 < len(argv) {
-			return argv[i+1]
-		}
-		if v, ok := strings.CutPrefix(a, "--model="); ok {
-			return v
-		}
-	}
-	return ""
+	return argvValue(argv, "--model")
 }
 
 // ClaudeCLIModelEnv translates the board's model setting into the one input
@@ -328,12 +312,7 @@ func ClaudeCLIModelEnv(e Env, backend, model string) Env {
 	if _, ok := e[ClaudeCLIModelVar]; ok {
 		return e
 	}
-	c := e.Clone()
-	if c == nil {
-		c = Env{}
-	}
-	c[ClaudeCLIModelVar] = m
-	return c
+	return setVar(e, ClaudeCLIModelVar, m)
 }
 
 // sameFile compares two paths by identity rather than by spelling, so a

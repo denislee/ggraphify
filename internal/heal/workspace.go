@@ -1,6 +1,10 @@
 package heal
 
-import "github.com/dns/ggraphify/internal/workspace"
+import (
+	"strconv"
+
+	"github.com/dns/ggraphify/internal/workspace"
+)
 
 // The fourth index — and the one that is not about a repository at all.
 //
@@ -40,39 +44,17 @@ func WorkspaceStep(s workspace.State) (Step, bool) {
 	why := "re-federate graft's workspace at this root — "
 	switch {
 	case len(s.Missing) > 0 && len(s.Orphans) > 0:
-		why += "it lists " + itoa(len(s.Orphans)) + " checkout(s) that are gone and " +
-			"misses " + itoa(len(s.Missing)) + " that are there"
+		why += "it lists " + strconv.Itoa(len(s.Orphans)) + " checkout(s) that are gone and " +
+			"misses " + strconv.Itoa(len(s.Missing)) + " that are there"
 	case len(s.Missing) > 0:
-		why += "it misses " + itoa(len(s.Missing)) + " checkout(s), so a query at the " +
+		why += "it misses " + strconv.Itoa(len(s.Missing)) + " checkout(s), so a query at the " +
 			"root answers as if they did not exist"
 	default:
-		why += "it lists " + itoa(len(s.Orphans)) + " checkout(s) that are no longer " +
+		why += "it lists " + strconv.Itoa(len(s.Orphans)) + " checkout(s) that are no longer " +
 			"on disk, so it resolves children that are not there"
 	}
 	return Step{
 		Kind: "graft-build",
 		Why:  why + ". Free: tree-sitter only, and unchanged children replay from cache",
 	}, true
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
 }

@@ -154,10 +154,10 @@ func (i Index) Drift() bool { return i.DriftChanged+i.DriftRemoved > 0 }
 func (i Index) DriftString() string {
 	var parts []string
 	if i.DriftChanged > 0 {
-		parts = append(parts, "~"+itoa(i.DriftChanged))
+		parts = append(parts, "~"+strconv.Itoa(i.DriftChanged))
 	}
 	if i.DriftRemoved > 0 {
-		parts = append(parts, "−"+itoa(i.DriftRemoved))
+		parts = append(parts, "−"+strconv.Itoa(i.DriftRemoved))
 	}
 	return strings.Join(parts, " ")
 }
@@ -646,28 +646,6 @@ func sample(changed, removed []string) []string {
 	add("~", changed)
 	add("−", removed)
 	return out
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var d [20]byte
-	i := len(d)
-	for n > 0 {
-		i--
-		d[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		d[i] = '-'
-	}
-	return string(d[i:])
 }
 
 // exposedToGit reports whether the repository's root .gitignore leaves the

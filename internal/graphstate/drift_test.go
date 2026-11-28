@@ -3,6 +3,7 @@ package graphstate
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 	"time"
 )
@@ -265,7 +266,7 @@ func TestBaselineIsBounded(t *testing.T) {
 	f := newFixture(t)
 	var added []string
 	for i := 0; i < MaxBaselinePaths+50; i++ {
-		rel := "d/f" + itoa(i) + ".json"
+		rel := "d/f" + strconv.Itoa(i) + ".json"
 		f.write(rel, "{}")
 		added = append(added, rel)
 	}

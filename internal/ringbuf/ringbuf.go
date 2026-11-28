@@ -14,6 +14,7 @@ package ringbuf
 import (
 	"bytes"
 	"io"
+	"strconv"
 	"strings"
 	"sync"
 	"unsafe"
@@ -303,7 +304,7 @@ func (b *Buf) String() string {
 	var sb strings.Builder
 	sb.Grow(len(b.buf) + 48)
 	sb.WriteString("… ")
-	sb.WriteString(itoa(b.dropped))
+	sb.WriteString(strconv.Itoa(b.dropped))
 	sb.WriteString(" earlier lines elided …\n")
 	sb.Write(b.buf)
 	return sb.String()
@@ -374,18 +375,4 @@ func (b *Buf) Len() int {
 	b.mu.Lock()
 	defer b.mu.Unlock()
 	return len(b.buf)
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	var d [20]byte
-	i := len(d)
-	for n > 0 {
-		i--
-		d[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(d[i:])
 }

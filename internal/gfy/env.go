@@ -21,7 +21,7 @@ type Env map[string]string
 // SecretSuffixes name the variables whose values must never be displayed. The
 // overlay editor in settings still lets a user set one — it is their machine —
 // but the value is masked wherever the board prints the composed environment.
-var SecretSuffixes = []string{"_API_KEY", "_TOKEN", "_SECRET", "_PASSWORD", "KEY"}
+var SecretSuffixes = []string{"_TOKEN", "_SECRET", "_PASSWORD", "KEY"}
 
 // IsSecret reports whether a variable's value should be masked on screen.
 func IsSecret(name string) bool {

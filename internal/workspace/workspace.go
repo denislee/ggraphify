@@ -27,6 +27,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 )
 
@@ -207,33 +208,11 @@ func (s State) Issue() string {
 func (s State) Summary() string {
 	switch {
 	case len(s.Missing) > 0 && len(s.Orphans) > 0:
-		return itoa(len(s.Missing)) + " unfederated, " + itoa(len(s.Orphans)) + " gone"
+		return strconv.Itoa(len(s.Missing)) + " unfederated, " + strconv.Itoa(len(s.Orphans)) + " gone"
 	case len(s.Missing) > 0:
-		return itoa(len(s.Missing)) + " unfederated"
+		return strconv.Itoa(len(s.Missing)) + " unfederated"
 	case len(s.Orphans) > 0:
-		return itoa(len(s.Orphans)) + " gone"
+		return strconv.Itoa(len(s.Orphans)) + " gone"
 	}
 	return "federated"
-}
-
-func itoa(n int) string {
-	if n == 0 {
-		return "0"
-	}
-	neg := n < 0
-	if neg {
-		n = -n
-	}
-	var b [20]byte
-	i := len(b)
-	for n > 0 {
-		i--
-		b[i] = byte('0' + n%10)
-		n /= 10
-	}
-	if neg {
-		i--
-		b[i] = '-'
-	}
-	return string(b[i:])
 }

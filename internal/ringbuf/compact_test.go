@@ -52,7 +52,7 @@ func TestWriteNeverGrowsBackingArrayPastCap(t *testing.T) {
 func TestCompactKeepsTailAtLineBoundary(t *testing.T) {
 	b := New(0)
 	for i := 0; i < 100; i++ {
-		b.WriteString(fmt.Sprintf("line-%02d\n", i))
+		fmt.Fprintf(b, "line-%02d\n", i)
 	}
 
 	b.Compact(40)
@@ -62,7 +62,7 @@ func TestCompactKeepsTailAtLineBoundary(t *testing.T) {
 	}
 	var want strings.Builder
 	for i := 95; i < 100; i++ {
-		want.WriteString(fmt.Sprintf("line-%02d\n", i))
+		fmt.Fprintf(&want, "line-%02d\n", i)
 	}
 	if got := b.TailBytes(1 << 20); got != want.String() {
 		t.Fatalf("tail = %q, want %q", got, want.String())
@@ -83,7 +83,7 @@ func TestCompactKeepsTailAtLineBoundary(t *testing.T) {
 func TestCompactShrinksBackingArrayWithoutDroppingText(t *testing.T) {
 	b := New(0)
 	for i := 0; i < 10; i++ {
-		b.WriteString(fmt.Sprintf("line-%02d\n", i))
+		fmt.Fprintf(b, "line-%02d\n", i)
 	}
 
 	text := b.TailBytes(1 << 20)
@@ -107,7 +107,7 @@ func TestCompactShrinksBackingArrayWithoutDroppingText(t *testing.T) {
 func TestCompactBumpsGenWhenItDrops(t *testing.T) {
 	b := New(0)
 	for i := 0; i < 100; i++ {
-		b.WriteString(fmt.Sprintf("line-%02d\n", i))
+		fmt.Fprintf(b, "line-%02d\n", i)
 	}
 
 	g := b.Gen()
@@ -127,7 +127,7 @@ func TestCompactBumpsGenWhenItDrops(t *testing.T) {
 func TestCompactNonPositiveIsNoOp(t *testing.T) {
 	b := New(0)
 	for i := 0; i < 20; i++ {
-		b.WriteString(fmt.Sprintf("line-%02d\n", i))
+		fmt.Fprintf(b, "line-%02d\n", i)
 	}
 
 	for _, n := range []int{0, -1} {
@@ -155,7 +155,7 @@ func TestCompactThenWriteStillBounded(t *testing.T) {
 	b := New(256)
 	b.Compact(16)
 	for i := 0; i < 1000; i++ {
-		b.WriteString(fmt.Sprintf("line %d\n", i))
+		fmt.Fprintf(b, "line %d\n", i)
 		if len(b.buf) > 256 {
 			t.Fatalf("write %d: len(buf)=%d exceeds cap=256", i, len(b.buf))
 		}

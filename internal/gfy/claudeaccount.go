@@ -244,12 +244,7 @@ func ClaudeAccountEnv(e Env, sel string) Env {
 	if abs, err := filepath.Abs(s); err == nil {
 		s = abs
 	}
-	c := e.Clone()
-	if c == nil {
-		c = Env{}
-	}
-	c[ClaudeConfigDirVar] = s
-	return c
+	return setVar(e, ClaudeConfigDirVar, s)
 }
 
 // claudeAccountName is the short handle for a configuration directory.

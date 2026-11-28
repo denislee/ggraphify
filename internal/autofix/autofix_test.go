@@ -695,7 +695,7 @@ func TestReMergeRunsAfterTheRebuildAndBeforeGraft(t *testing.T) {
 	if iGraph < 0 || iGlobal < 0 || iGraft < 0 {
 		t.Fatalf("plan = %v, want an update, a global-add and a graft-build", got)
 	}
-	if !(iGraph < iGlobal && iGlobal < iGraft) {
+	if iGraph >= iGlobal || iGlobal >= iGraft {
 		t.Fatalf("plan = %v, want update → global-add → graft-build", got)
 	}
 }

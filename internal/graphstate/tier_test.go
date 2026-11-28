@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"testing"
 )
 
@@ -26,7 +27,7 @@ func (f *fixture) semanticManifest(files, semantic int) {
 		if i < semantic {
 			e.SemanticHash = "sem"
 		}
-		m["f"+itoa(i)+".go"] = e
+		m["f"+strconv.Itoa(i)+".go"] = e
 	}
 	b, err := json.Marshal(m)
 	if err != nil {

@@ -171,14 +171,14 @@ func SplitWords(s string) ([]string, error) {
 	rs := []rune(s)
 	for i := 0; i < len(rs); i++ {
 		r := rs[i]
-		switch {
-		case r == ' ' || r == '\t' || r == '\n':
+		switch r {
+		case ' ', '\t', '\n':
 			if inTok {
 				words = append(words, cur.String())
 				cur.Reset()
 				inTok = false
 			}
-		case r == '\\':
+		case '\\':
 			if i+1 >= len(rs) {
 				return nil, errors.New("trailing backslash")
 			}
@@ -187,7 +187,7 @@ func SplitWords(s string) ([]string, error) {
 				cur.WriteRune(rs[i])
 				inTok = true
 			}
-		case r == '\'':
+		case '\'':
 			inTok = true
 			j := i + 1
 			for j < len(rs) && rs[j] != '\'' {
@@ -198,7 +198,7 @@ func SplitWords(s string) ([]string, error) {
 			}
 			cur.WriteString(string(rs[i+1 : j]))
 			i = j
-		case r == '"':
+		case '"':
 			inTok = true
 			j := i + 1
 			for ; j < len(rs) && rs[j] != '"'; j++ {

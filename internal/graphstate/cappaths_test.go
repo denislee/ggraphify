@@ -1,6 +1,9 @@
 package graphstate
 
-import "testing"
+import (
+	"strconv"
+	"testing"
+)
 
 // capPaths is the seam between a walk that can name thousands of drifted paths
 // and a cached Graph that keeps them for a whole tick. The count is exact and
@@ -10,12 +13,12 @@ import "testing"
 func TestCapPaths(t *testing.T) {
 	for _, n := range []int{0, 1, 100, 101, 5000} {
 		n := n
-		t.Run(itoa(n), func(t *testing.T) {
+		t.Run(strconv.Itoa(n), func(t *testing.T) {
 			// Headroom on the source slice so cap is the interesting number:
 			// a reslice would carry cap(xs) through, a copy cannot.
 			xs := make([]string, n, n*2)
 			for i := range xs {
-				xs[i] = "path-" + itoa(i)
+				xs[i] = "path-" + strconv.Itoa(i)
 			}
 
 			out := capPaths(xs)

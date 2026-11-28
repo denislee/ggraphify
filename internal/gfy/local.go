@@ -284,12 +284,7 @@ func LocalEnv(e Env, backend string) Env {
 	if _, ok := e[GraphifyOllamaParallelVar]; ok {
 		return e
 	}
-	c := e.Clone()
-	if c == nil {
-		c = Env{}
-	}
-	c[GraphifyOllamaParallelVar] = "1"
-	return c
+	return setVar(e, GraphifyOllamaParallelVar, "1")
 }
 
 // LocalAPITimeout is the per-request timeout for a local backend, and 0 —

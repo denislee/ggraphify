@@ -64,7 +64,7 @@ func TestGlobalWeightOrdersByAttention(t *testing.T) {
 	stale := memberRow("a", "/a", globalgraph.Member{In: true, Stale: true})
 	in := memberRow("b", "/b", globalgraph.Member{In: true})
 	out := memberRow("c", "/c", globalgraph.Member{})
-	if !(globalWeight(&stale) < globalWeight(&in) && globalWeight(&in) < globalWeight(&out)) {
+	if globalWeight(&stale) >= globalWeight(&in) || globalWeight(&in) >= globalWeight(&out) {
 		t.Errorf("weights = stale %d, in %d, out %d; want ascending",
 			globalWeight(&stale), globalWeight(&in), globalWeight(&out))
 	}

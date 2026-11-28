@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 	"time"
@@ -57,7 +58,7 @@ func (f *fixture) graphJSON(nodes, links int, commit string) {
 			b.WriteString(",")
 		}
 		b.WriteString(`{"id":"n`)
-		b.WriteString(itoa(i))
+		b.WriteString(strconv.Itoa(i))
 		b.WriteString(`","label":"N","community":1,"source_file":"a.go"}`)
 	}
 	b.WriteString(`], "links": [`)
@@ -365,7 +366,7 @@ func BenchmarkReadBigGraph(b *testing.B) {
 		if i > 0 {
 			sb.WriteString(",")
 		}
-		sb.WriteString(`{"id":"node_` + itoa(i) + `","label":"Label","file_type":"go",` +
+		sb.WriteString(`{"id":"node_` + strconv.Itoa(i) + `","label":"Label","file_type":"go",` +
 			`"source_file":"internal/pkg/file.go","source_location":"1:1","community":3,` +
 			`"community_name":"a community","norm_label":"label"}`)
 	}
