@@ -39,8 +39,8 @@ import (
 // Split across the thread boundary for the same reason the repository pass
 // is: gathering rows is a main-thread read, but reading each root's
 // workspace.json and stat-ing every member's graph is filesystem I/O and has
-// no business on the GTK thread.
-func (a *App) fleetTick(set store.Settings, rows []board.Row) {
+// no business on the GTK thread. policy is the scan's shared autoFixPolicy.
+func (a *App) fleetTick(set store.Settings, rows []board.Row, policy func() autofix.Policy) {
 	if !set.AutoFixEnroll() {
 		return
 	}
@@ -49,7 +49,7 @@ func (a *App) fleetTick(set store.Settings, rows []board.Row) {
 		return
 	}
 	go func() {
-		pol := autoFixPolicy(set)
+		pol := policy()
 		inspected := make([]autofix.Root, 0, len(roots))
 		for _, r := range roots {
 			inspected = append(inspected, autofix.Root{

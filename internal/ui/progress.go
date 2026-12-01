@@ -5,6 +5,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"weak"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
@@ -48,8 +49,9 @@ func jobProgress(s *jobs.Snapshot) (frac float64, text string, ok bool) {
 		return 0, "", false
 	}
 	gen := s.Log.Gen()
+	key := weak.Make(s.Log)
 	progressMu.Lock()
-	m, hit := progressMemo[s.Log]
+	m, hit := progressMemo[key]
 	progressMu.Unlock()
 	if hit && m.gen == gen {
 		return m.frac, m.text, m.ok
@@ -68,7 +70,7 @@ func jobProgress(s *jobs.Snapshot) (frac float64, text string, ok bool) {
 	if len(progressMemo) >= progressMemoMax {
 		clear(progressMemo) // retired jobs' buffers; the running few refill it
 	}
-	progressMemo[s.Log] = m
+	progressMemo[key] = m
 	progressMu.Unlock()
 	return m.frac, m.text, m.ok
 }
@@ -85,8 +87,10 @@ type progressEntry struct {
 const progressMemoMax = 256
 
 var (
-	progressMu   sync.Mutex
-	progressMemo = map[*ringbuf.Buf]progressEntry{}
+	progressMu sync.Mutex
+	// Keyed weakly: a retired job's buffer is dropped by the runner, and a
+	// strong key kept it — up to 256 KiB uncompacted — until the next clear.
+	progressMemo = map[weak.Pointer[ringbuf.Buf]]progressEntry{}
 )
 
 // parseProgress reads a fraction out of one line of output. A percentage wins

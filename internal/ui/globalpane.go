@@ -513,11 +513,12 @@ func (p *globalPane) refreshFolders(rows []board.Row) {
 	if p.folders == nil {
 		return
 	}
-	key, labels, paths := folderChoices(rows)
+	key, groups := folderKey(rows)
 	if key == p.folderKey {
 		return
 	}
 	p.folderKey = key
+	labels, paths := folderLabels(len(rows), groups)
 
 	p.folderGuard = true
 	p.folders.SetModel(gtk.NewStringList(labels))

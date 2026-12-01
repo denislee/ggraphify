@@ -4,6 +4,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/dns/ggraphify/internal/applog"
@@ -81,7 +82,10 @@ func (a *App) autoFixTick() {
 	// One copy of the board serves all three readers below, rather than one
 	// each.
 	rows := a.allRows()
-	a.fleetTick(set, rows)
+	// Both passes plan against one policy, resolved once by whichever worker
+	// asks first.
+	policy := autoFixPolicyOnce(set, autoFixPolicy)
+	a.fleetTick(set, rows, policy)
 
 	cands := a.autoFixCandidatesFrom(rows)
 	owners := worktreeOwners(rows)
@@ -91,7 +95,7 @@ func (a *App) autoFixTick() {
 
 	a.autofixBusy = true
 	go func() {
-		pol := autoFixPolicy(set)
+		pol := policy()
 		if pol.Graft {
 			cands = append(cands, a.worktreeCandidates(owners, cands)...)
 		}
@@ -268,6 +272,13 @@ func (a *App) worktreeCandidates(owners []worktreeOwner, boarded []autofix.Candi
 		}
 	}
 	return out
+}
+
+// autoFixPolicyOnce is resolve(set), run at most once, by the first caller.
+// One scan's repository and fleet passes each resolved the policy on their own
+// worker: the graft and local-model probes twice, and their debug lines twice.
+func autoFixPolicyOnce(set store.Settings, resolve func(store.Settings) autofix.Policy) func() autofix.Policy {
+	return sync.OnceValue(func() autofix.Policy { return resolve(set) })
 }
 
 // autoFixPolicy turns the settings into a policy, resolving the one part that

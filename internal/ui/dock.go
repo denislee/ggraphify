@@ -76,6 +76,11 @@ type dockPane struct {
 	entries     []dockEntry
 	entriesGen  uint64
 	entriesDone bool
+	// keyed is the entries the summary and key were last computed from, and
+	// byID indexes byIDOf for the tick; see sameEntries.
+	keyed  []dockEntry
+	byID   map[uint64]dockEntry
+	byIDOf []dockEntry
 
 	// The log pane.
 	logView *gtk.TextView
@@ -456,7 +461,16 @@ func (d *dockPane) currentEntries() []dockEntry {
 // reloadJobsWith is reloadJobs over entries the caller already computed, so
 // the one-second tick builds them once for both the rebuild check and the
 // in-place repaint instead of taking two runner snapshots.
+//
+// The entries currentEntries cached for an unchanged Gen are the very slice
+// the strip was last brought up to date with, so neither the key nor the
+// summary can have moved: both are skipped, which is every idle tick. A key
+// cleared to force a rebuild is honoured.
 func (d *dockPane) reloadJobsWith(entries []dockEntry) {
+	if d.key != "" && sameEntries(entries, d.keyed) {
+		return
+	}
+	d.keyed = entries
 	d.setJobsSummary(entries)
 	key := dockKey(entries)
 	if key == d.key {
@@ -788,14 +802,18 @@ func (d *dockPane) tickJobs(entries []dockEntry) {
 	if len(d.rows) == 0 {
 		return
 	}
-	byID := map[uint64]dockEntry{}
-	for _, e := range entries {
-		if !e.isHeader() {
-			byID[e.snap.ID] = e
+	// By id, rebuilt only when the entries were recomputed.
+	if d.byID == nil || !sameEntries(entries, d.byIDOf) {
+		d.byID = make(map[uint64]dockEntry, len(entries))
+		for _, e := range entries {
+			if !e.isHeader() {
+				d.byID[e.snap.ID] = e
+			}
 		}
+		d.byIDOf = entries
 	}
 	for _, r := range d.rows {
-		e, ok := byID[r.id]
+		e, ok := d.byID[r.id]
 		if !ok {
 			continue
 		}
@@ -811,6 +829,12 @@ func (d *dockPane) tickJobs(entries []dockEntry) {
 		setClass(r.status, &r.class, class)
 		setJobProgress(r.prog, &e.snap)
 	}
+}
+
+// sameEntries reports whether a and b are the same slice — not equal contents:
+// what currentEntries hands back while the runner's Gen holds.
+func sameEntries(a, b []dockEntry) bool {
+	return len(a) == len(b) && len(a) > 0 && &a[0] == &b[0]
 }
 
 // dockKey identifies the listed set, so the strip is rebuilt when a job

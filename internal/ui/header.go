@@ -297,10 +297,11 @@ func (a *App) refreshGroups(rows []board.Row) {
 	if a.groupDrop == nil {
 		return
 	}
-	key, labels, paths := folderChoices(rows)
+	key, groups := folderKey(rows)
 	if key == a.groupKey {
 		return
 	}
+	labels, paths := folderLabels(len(rows), groups)
 	a.groupKey = key
 
 	a.groupGuard = true
@@ -329,15 +330,23 @@ func (a *App) syncGroupDrop() {
 	selectFolder(a.groupDrop, &a.groupGuard, a.groupPaths, a.groupID)
 }
 
-// folderChoices is a folder dropdown's content for the board's rows: "all"
-// first, then every folder with its count, a subdirectory indented under its
-// root — and the key that says whether any of it moved. The board's filter
-// bar and the global-graph page both offer this one list.
-func folderChoices(rows []board.Row) (key string, labels, paths []string) {
+// folderKey is the key that says whether a folder dropdown's content moved,
+// and the folders it was computed from, for folderLabels. The two are split so
+// the caller builds the labels only when the key moved: both callers run on
+// every scan, and the Global page's on every model() too.
+func folderKey(rows []board.Row) (string, []board.Group) {
 	groups := board.Groups(rows)
+	return groupKeyOf(len(rows), groups), groups
+}
+
+// folderLabels is a folder dropdown's content for n rows in groups: "all"
+// first, then every folder with its count, a subdirectory indented under its
+// root. The board's filter bar and the global-graph page both offer this one
+// list.
+func folderLabels(n int, groups []board.Group) (labels, paths []string) {
 	labels = make([]string, 0, len(groups)+1)
 	paths = make([]string, 0, len(groups)+1)
-	labels = append(labels, groupAllLabel+"  ("+gfy.Itoa(len(rows))+")")
+	labels = append(labels, groupAllLabel+"  ("+gfy.Itoa(n)+")")
 	paths = append(paths, "")
 	for _, g := range groups {
 		label := g.Label
@@ -349,7 +358,7 @@ func folderChoices(rows []board.Row) (key string, labels, paths []string) {
 		labels = append(labels, label+"  ("+gfy.Itoa(g.Count)+")")
 		paths = append(paths, g.Path)
 	}
-	return groupKeyOf(len(rows), groups), labels, paths
+	return labels, paths
 }
 
 // selectFolder puts a folder dropdown on cur ("all" when it is not listed),

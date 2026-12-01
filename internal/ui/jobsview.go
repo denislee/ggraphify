@@ -40,6 +40,10 @@ type jobsView struct {
 	// rebuilt on a transition, so the tick needs a handle on the widgets it
 	// repaints between rebuilds.
 	bars map[uint64]*gtk.ProgressBar
+	// rowW and keys are the list's rows and what each was built from,
+	// parallel to rows, so reload rebuilds only what moved. See diffJobRows.
+	rowW []*gtk.ListBoxRow
+	keys []jobRowKey
 	// open is false between the dialog's closed signal and its next Present.
 	// The view is kept for reuse, but a closed dialog must not keep rebuilding
 	// 200 rows and redrawing a 256 KiB log every second for nobody.
@@ -208,24 +212,56 @@ func (v *jobsView) selected() *jobs.Snapshot {
 	return nil
 }
 
-// reload rebuilds the list. It runs on a transition, not on the tick, so a
-// full rebuild is the honest thing: the list is bounded at the runner's
-// history size and diffing it would cost more than it saves.
+// reload brings the list up to date with the runner. It runs on every flush
+// while the dialog is open — during a sweep, several times a second — so it
+// rebuilds only the rows whose look moved and inserts the new ones, rather
+// than all of Snapshot's (up to 200 retired jobs plus the queue) each time.
 func (v *jobsView) reload() {
 	if !v.open {
 		return
 	}
 	snaps := v.a.runner.Snapshot()
 	v.rows = snaps
-	v.bars = map[uint64]*gtk.ProgressBar{}
-	clearChildren(v.list)
+	keys := make([]jobRowKey, len(snaps))
+	for i := range snaps {
+		keys[i] = jobRowKeyOf(&snaps[i])
+	}
+	from, ok := diffJobRows(v.keys, keys)
+	if !ok || v.bars == nil {
+		clearChildren(v.list)
+		v.bars = map[uint64]*gtk.ProgressBar{}
+		v.rowW = nil
+		from = make([]int, len(snaps))
+		for i := range from {
+			from[i] = -1
+		}
+	}
+	kept := make([]bool, len(v.rowW))
+	for _, j := range from {
+		if j >= 0 {
+			kept[j] = true
+		}
+	}
+	for j, r := range v.rowW {
+		if !kept[j] {
+			v.list.Remove(r)
+			delete(v.bars, v.keys[j].id)
+		}
+	}
+	rowW := make([]*gtk.ListBoxRow, len(snaps))
 	selIdx := -1
 	for i, s := range snaps {
 		if s.ID == v.sel {
 			selIdx = i
 		}
-		v.list.Append(v.jobRow(s))
+		if j := from[i]; j >= 0 {
+			rowW[i] = v.rowW[j]
+			continue
+		}
+		rowW[i] = v.jobRow(s)
+		v.list.Insert(rowW[i], i)
 	}
+	v.rowW, v.keys = rowW, keys
 	if selIdx >= 0 {
 		v.list.SelectRow(v.list.RowAtIndex(selIdx))
 	} else if len(snaps) > 0 {
@@ -235,6 +271,43 @@ func (v *jobsView) reload() {
 	v.showSelected()
 	v.refreshStopAll()
 	v.refreshStart()
+}
+
+// jobRowKey is what one list row was built from: its job, and everything
+// jobRow draws that can change — the status text and colour (which carry the
+// pause and the hold) and, through the status, the Retry button.
+type jobRowKey struct {
+	id   uint64
+	look string
+}
+
+func jobRowKeyOf(s *jobs.Snapshot) jobRowKey {
+	text, class := jobCell(s)
+	return jobRowKey{id: s.ID, look: text + "\x00" + class}
+}
+
+// diffJobRows maps each row of cur to the row of old it can keep (-1: build
+// it). Snapshot is newest first by id, so the kept rows are in the same order
+// in both; ok is false when they are not, and the caller rebuilds the lot.
+func diffJobRows(old, cur []jobRowKey) (from []int, ok bool) {
+	at := make(map[uint64]int, len(old))
+	for i, k := range old {
+		at[k.id] = i
+	}
+	from = make([]int, len(cur))
+	last := -1
+	for i, k := range cur {
+		j, found := at[k.id]
+		if !found || old[j].look != k.look {
+			from[i] = -1
+			continue
+		}
+		if j < last {
+			return nil, false
+		}
+		from[i], last = j, j
+	}
+	return from, true
 }
 
 // refreshStart keeps both start buttons on the actual queue: the per-job one is
