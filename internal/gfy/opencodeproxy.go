@@ -531,11 +531,22 @@ func proxyRequestBody(src io.Reader, declared int64) (io.Reader, int64, string, 
 			return io.MultiReader(bytes.NewReader(prefix), src), declared, model, nil
 		}
 	}
-	rest, err := io.ReadAll(src)
-	if err != nil {
-		return nil, 0, "-", err
+	var body []byte
+	if declared > int64(n) && declared <= maxProxyBody {
+		// The length is known: one exact buffer, filled in place, instead of
+		// ReadAll's doubling plus a second copy onto the prefix.
+		body = make([]byte, declared)
+		copy(body, prefix)
+		if _, err := io.ReadFull(src, body[n:]); err != nil {
+			return nil, 0, "-", err
+		}
+	} else {
+		rest, err := io.ReadAll(src)
+		if err != nil {
+			return nil, 0, "-", err
+		}
+		body = append(prefix, rest...)
 	}
-	body := append(prefix, rest...)
 	return bytes.NewReader(body), int64(len(body)), requestModel(body), nil
 }
 

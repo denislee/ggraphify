@@ -6,6 +6,7 @@ import (
 	"io"
 	"net/http"
 	"net/http/httptest"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -180,5 +181,51 @@ func TestProxyRequestBodyOverLimitIs413(t *testing.T) {
 func TestBodyErrorStatusOtherIs400(t *testing.T) {
 	if got := bodyErrorStatus(errors.New("x")); got != http.StatusBadRequest {
 		t.Fatalf("bodyErrorStatus = %d, want 400", got)
+	}
+}
+
+// lateModelBody is a chat request the shape the OpenAI client sends: the
+// prompt first, the model last, so the proxy must read it whole.
+func lateModelBody(size int) []byte {
+	return []byte(`{"messages":[{"content":"` + strings.Repeat("x", size) + `"}],"model":"late"}`)
+}
+
+// Round-3 W28: a late model with a declared length is read into one exact
+// buffer, not ReadAll's doubling slices plus a copy onto the prefix (about
+// 3.4x the body at HEAD).
+func TestProxyRequestBodyLateModelAllocatesOnce(t *testing.T) {
+	body := lateModelBody(300 << 10)
+	var before, after runtime.MemStats
+	runtime.ReadMemStats(&before)
+	rd, length, model, err := proxyRequestBody(bytes.NewReader(body), int64(len(body)))
+	runtime.ReadMemStats(&after)
+	if err != nil || model != "late" || length != int64(len(body)) {
+		t.Fatalf("proxyRequestBody = %d, %q, %v", length, model, err)
+	}
+	if got, limit := after.TotalAlloc-before.TotalAlloc, uint64(len(body))*3/2; got > limit {
+		t.Fatalf("allocated %d B for a %d B body, want at most %d", got, len(body), limit)
+	}
+	if got, _ := io.ReadAll(rd); !bytes.Equal(got, body) {
+		t.Fatal("the returned body differs from the original")
+	}
+}
+
+// A declared length the body does not reach is an error, as ReadAll on a
+// short http body was.
+func TestProxyRequestBodyShortOfDeclaredIsAnError(t *testing.T) {
+	body := lateModelBody(10000)
+	if _, _, _, err := proxyRequestBody(bytes.NewReader(body), int64(len(body))+10); err == nil {
+		t.Fatal("a body shorter than its declared length was accepted")
+	}
+}
+
+func BenchmarkProxyRequestBodyLateModel(b *testing.B) {
+	body := lateModelBody(300 << 10)
+	b.ReportAllocs()
+	b.SetBytes(int64(len(body)))
+	for b.Loop() {
+		if _, _, _, err := proxyRequestBody(bytes.NewReader(body), int64(len(body))); err != nil {
+			b.Fatal(err)
+		}
 	}
 }
