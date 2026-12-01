@@ -75,6 +75,7 @@ func (a *App) buildActivity() *gtk.MenuButton {
 
 	pop := gtk.NewPopover()
 	pop.SetChild(content)
+	pop.ConnectShow(a.showActivity)
 
 	btn := gtk.NewMenuButton()
 	btn.SetChild(box)
@@ -92,8 +93,9 @@ func (a *App) buildActivity() *gtk.MenuButton {
 
 // refreshActivity is called from refreshStatus, which is itself called on
 // every job event and once a second. The button's own text is cheap and
-// always updated; the popover's rows are rebuilt only while it is open, or
-// when the set of live jobs changes underneath it.
+// always updated; the popover's rows are touched only while it is open —
+// rebuilt when the set of live jobs moved, else repainted in place. A closed
+// popover is filled when it is next shown (see buildActivity).
 func (a *App) refreshActivity() {
 	if a.activity == nil {
 		return
@@ -104,6 +106,7 @@ func (a *App) refreshActivity() {
 		a.activitySpin.SetSpinning(false)
 		a.activityPop.Popdown()
 		a.activityKey = ""
+		a.activityLive, a.activityLiveKey = nil, ""
 		return
 	}
 
@@ -117,17 +120,53 @@ func (a *App) refreshActivity() {
 		a.activityTip = tip
 	}
 
-	live := a.liveJobs()
-	key := activityKey(live)
-	if key == a.activityKey {
-		// The same jobs: repaint the status words in place while the popover
-		// is open. Rebuilding every row each second destroyed the button under
-		// the pointer and re-set every tooltip.
-		if a.activityPop.Visible() {
-			a.tickActivity(live)
-		}
-		return
+	live, key := a.currentLive()
+	fill, tick := activityAction(a.activityKey, key, a.activityPop.Visible())
+	switch {
+	case fill:
+		a.activityKey = key
+		a.fillActivity(live)
+	case tick:
+		// The same jobs: repaint the status words in place. Rebuilding every
+		// row each second destroyed the button under the pointer and re-set
+		// every tooltip.
+		a.tickActivity(live)
 	}
+}
+
+// activityAction is what refreshActivity does to the popover's rows: rebuild
+// them when the live set moved since they were built (filled), repaint them in
+// place when it has not — and neither while the popover is closed, which is
+// most of the time. During a sweep every transition moves the key, and filling
+// a popover nobody could see was ~8 widgets per live job on each of them.
+func activityAction(filled, key string, open bool) (fill, tick bool) {
+	if !open {
+		return false, false
+	}
+	if key != filled {
+		return true, false
+	}
+	return false, true
+}
+
+// currentLive is liveJobs and its key, recomputed only when the runner's Gen
+// moved, as dockPane.currentEntries does: the once-a-second tick no longer
+// copies and sorts the queue, and builds its key, to learn that nothing moved.
+// Gen is read before the copy, so a racing transition leaves the cache older
+// than the gen it is filed under — the next call recomputes.
+func (a *App) currentLive() ([]jobs.Snapshot, string) {
+	if gen := a.runner.Gen(); a.activityLive == nil || gen != a.activityGen {
+		a.activityGen = gen
+		a.activityLive = a.liveJobs()
+		a.activityLiveKey = activityKey(a.activityLive)
+	}
+	return a.activityLive, a.activityLiveKey
+}
+
+// showActivity fills the popover as it opens: while closed it is left stale
+// rather than rebuilt on every transition (see activityAction).
+func (a *App) showActivity() {
+	live, key := a.currentLive()
 	a.activityKey = key
 	a.fillActivity(live)
 }
@@ -180,9 +219,29 @@ func (a *App) liveJobs() []jobs.Snapshot {
 func (a *App) fillActivity(live []jobs.Snapshot) {
 	clearChildren(a.activityList)
 	a.activityRows = a.activityRows[:0]
-	for _, s := range live {
+	shown, more := capActivity(live)
+	for _, s := range shown {
 		a.activityList.Append(a.activityRow(s))
 	}
+	if more > 0 {
+		l := label("+" + gfy.Itoa(more) + " more queued — J lists them all")
+		l.AddCSSClass("dim-label")
+		a.activityList.Append(l)
+	}
+}
+
+// capActivity is the rows the popover lists: every running job, then at most
+// dockMaxQueuedRows of the queued ones — the dock's bound, for the same
+// 300-repo sweep — and how many queued jobs that leaves out.
+func capActivity(live []jobs.Snapshot) (shown []jobs.Snapshot, more int) {
+	running := 0
+	for running < len(live) && live[running].Status == jobs.Running {
+		running++
+	}
+	if n := len(live) - running - dockMaxQueuedRows; n > 0 {
+		return live[:running+dockMaxQueuedRows], n
+	}
+	return live, 0
 }
 
 func (a *App) activityRow(s jobs.Snapshot) *gtk.Box {
@@ -245,6 +304,11 @@ func activityKey(live []jobs.Snapshot) string {
 		b.WriteString(gfy.Utoa(s.ID))
 		b.WriteByte(':')
 		b.WriteString(s.Status.String())
+		// A pause keeps the job Running but flips the row's button and its
+		// tooltip, which only a rebuild repaints — the reason dockKey has it.
+		if s.Paused {
+			b.WriteString(":paused")
+		}
 		b.WriteByte('|')
 	}
 	return b.String()

@@ -159,7 +159,7 @@ func (a *App) publishUsage(repos []string, rowsGen uint64) {
 		// the board out from under whoever is reading it. There are about as
 		// many realised cells as visible rows, so doing it directly is both
 		// cheaper and quieter.
-		a.repaintUsageCells()
+		a.repaintColumns("usage")
 		// The FILTER, because the Used ✕ chip selects on usage: a row that
 		// just earned its first use has to appear, and one whose usage aged
 		// out of the window has to go.
@@ -179,28 +179,6 @@ func (a *App) publishUsage(repos []string, rowsGen uint64) {
 	}
 	if a.onUsagePage() && a.usagePane != nil {
 		a.usagePane.reloadIfChanged()
-	}
-}
-
-// repaintUsageCells re-renders the Used column's realised cells in place,
-// for the rows they are currently bound to. Main thread only.
-func (a *App) repaintUsageCells() {
-	for _, c := range a.usageCells {
-		if c == nil || c.path == "" || c.label == nil {
-			continue
-		}
-		r := a.row(c.path)
-		if r == nil {
-			continue
-		}
-		u := a.usageFor(r.Path)
-		gap := a.usageGap(r)
-		text, class := usageCell(u, gap)
-		if c.text != text {
-			c.label.SetText(text)
-			c.text = text
-		}
-		setClass(c.label, &c.class, class)
 	}
 }
 

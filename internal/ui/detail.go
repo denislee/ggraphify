@@ -872,6 +872,15 @@ func (d *detailPane) reloadJobs() {
 	}
 }
 
+// historyMoved is persistJobs saying the store's run history changed. The
+// flush for the same completion fires first and has already built the list
+// for the run's final status from the history without it, so the key is
+// dropped for the list to be rebuilt.
+func (d *detailPane) historyMoved() {
+	d.histKey = ""
+	d.reloadJobs()
+}
+
 func (d *detailPane) scrollLogToEnd() {
 	buf := d.jobLog.Buffer()
 	// One named mark, moved: creating a fresh one per repaint left a mark

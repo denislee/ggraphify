@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"slices"
 	"strings"
 	"time"
 	"unsafe"
@@ -29,9 +30,9 @@ type colSpec struct {
 	// the row currently bound to it.
 	render func(a *App, l *gtk.Label, r *board.Row) (text, class string)
 	// tip is the cell's tooltip, built on hover through query-tooltip rather
-	// than on every render: render runs for every realised cell on every
-	// one-second repaint, and a tooltip is a paragraph. Nil means none; an
-	// empty result shows none.
+	// than on every render: render runs for every realised cell on every bind,
+	// scan and job transition, and a tooltip is a paragraph. Nil means none;
+	// an empty result shows none.
 	tip func(a *App, r *board.Row) string
 }
 
@@ -455,10 +456,14 @@ func (a *App) addColumn(spec colSpec, width int) *gtk.ColumnViewColumn {
 			c.label.SetHasTooltip(true)
 		}
 	})
+	hasTip := spec.tip != nil
 	factory.ConnectUnbind(func(obj *coreglib.Object) {
 		if li := asCell(obj); li != nil {
 			if c := cells[li.Native()]; c != nil {
-				c.label.SetHasTooltip(false)
+				// Only where bind set it: the other columns never had one.
+				if hasTip {
+					c.label.SetHasTooltip(false)
+				}
 				c.path = ""
 			}
 		}
@@ -515,11 +520,6 @@ func (a *App) addColumn(spec colSpec, width int) *gtk.ColumnViewColumn {
 	}
 	a.view.AppendColumn(col)
 	a.cols[spec.ID] = col
-	// The Used column is the one whose value is not carried on the row, so it
-	// is the one that has to be repainted out of band. See repaintUsageCells.
-	if spec.ID == "usage" {
-		a.usageCells = cells
-	}
 	// Wired after SetFixedWidth above, so the board's own write is not read
 	// back as a drag.
 	col.NotifyProperty("fixed-width", func() {
@@ -664,7 +664,7 @@ func (a *App) resortJobs() {
 // repaintRows re-renders every realised cell of every column in place, for the
 // rows the board holds now. Main thread only.
 //
-// It is the whole-board form of repaintUsageCells, and it exists for the same
+// It is the whole-board form of repaintColumns, and it exists for the same
 // GTK reason: a cell is re-bound when its ITEM changes, and the items are the
 // repository paths. A scan that lands with the same repositories in it —
 // which is every scan on a settled board — changes only what is behind those
@@ -682,6 +682,22 @@ func (a *App) repaintRows() {
 	}
 }
 
+// repaintColumns is repaintRows for the named columns only: the ones whose
+// text a given event can move. A job transition moves the two columns that
+// read the runner (jobColumns), a usage publish the Used column; re-rendering
+// every column for either wrote the same words into all the others.
+func (a *App) repaintColumns(ids ...string) {
+	for _, rp := range a.repaints {
+		if slices.Contains(ids, rp.id) {
+			rp.f()
+		}
+	}
+}
+
+// jobColumns are the columns rendered from the runner's state rather than the
+// scan's: the state dot (displayState) and Job (jobFor).
+var jobColumns = []string{"state", "job"}
+
 // colRepaint is one column's out-of-band repaint, by column id.
 type colRepaint struct {
 	id string
@@ -690,7 +706,7 @@ type colRepaint struct {
 
 // tickRepaint is the one-second tick's share of repaintRows: only the columns
 // whose text moves with the clock rather than with a scan or a job event —
-// both of which repaint everything themselves (setRows, flushJobs). The rest
+// each of which repaints what it moved itself (setRows, flushJobs). The rest
 // were fourteen renders per realised cell per second to write the same words.
 func (a *App) tickRepaint() {
 	_, running := a.runner.Active()
@@ -705,8 +721,8 @@ func (a *App) tickRepaint() {
 }
 
 // tickLive reports whether the tick repaints column id: the Job cell's
-// elapsed clock each second while a job runs, and the columns that print an
-// age (Built; Job's "ago") once a minute.
+// elapsed clock each second while a job runs, and Built's age once a minute.
+// Job is on the minute tick too, though a finished job's cell prints no age.
 func tickLive(id string, running, minuteMoved bool) bool {
 	switch id {
 	case "job":

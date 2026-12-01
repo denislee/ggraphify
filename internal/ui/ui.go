@@ -160,25 +160,24 @@ type App struct {
 	status  *gtk.Label
 
 	// The header's background-activity indicator: what is running right now,
-	// without opening the jobs dialog. activityKey is the live set it was
-	// last built from, so a closed popover is only rebuilt when the queue
-	// actually moves.
-	activity     *gtk.MenuButton
-	activitySpin *gtk.Spinner
-	activityLbl  *gtk.Label
-	activityList *gtk.Box
-	activityPop  *gtk.Popover
-	activityKey  string
+	// without opening the jobs dialog. activityKey is the live set the
+	// popover's rows were last built from; activityLive and its key are the
+	// live set as of the runner's activityGen. See currentLive.
+	activity        *gtk.MenuButton
+	activitySpin    *gtk.Spinner
+	activityLbl     *gtk.Label
+	activityList    *gtk.Box
+	activityPop     *gtk.Popover
+	activityKey     string
+	activityLive    []jobs.Snapshot
+	activityLiveKey string
+	activityGen     uint64
 
 	cols map[string]*gtk.ColumnViewColumn
 	// sorters is each sortable column's comparator, by column id, so a sort
 	// key that changed outside the model can be invalidated. See resortJobs.
 	sorters map[string]*gtk.CustomSorter
 
-	// usageCells is the Used column's realised cells, by list-item pointer.
-	// It is kept separately from repaints below because the usage tick has to
-	// repaint that one column without re-rendering the other nine.
-	usageCells map[uintptr]*rowCell
 	// repaints is one closure per column, each re-rendering its own realised
 	// cells against the board's current rows. GTK re-binds a cell only when
 	// its *item* changes, and the items here are the repository paths — which
@@ -356,8 +355,10 @@ type App struct {
 	// deliver its rows out of order.
 	refreshing bool
 	// dirty is set when a scan was requested while one was already running,
-	// so the result is not simply dropped.
-	dirty bool
+	// so the result is not simply dropped; dirtyFull, when any of those
+	// requests was refresh(true).
+	dirty     bool
+	dirtyFull bool
 	// indexing guards the published knowledge index the same way: the write
 	// is off the main thread and a tick must not start a second one behind
 	// the first. See knowledge.go.
@@ -499,11 +500,8 @@ func (a *App) activate() {
 
 	a.win = adw.NewApplicationWindow(&a.app.Application)
 	a.win.SetTitle(WindowTitle)
-	w, h := a.opts.StartWidth, a.opts.StartHeight
-	if g, ok := a.opts.Store.Window(); ok {
-		w, h = g.Width, g.Height
-	}
-	a.win.SetDefaultSize(w, h)
+	g, ok := a.opts.Store.Window()
+	w := restoreWindow(a.win, g, ok, a.opts.StartWidth, a.opts.StartHeight)
 
 	a.title = adw.NewWindowTitle(WindowTitle, "scanning…")
 
@@ -635,6 +633,28 @@ func (a *App) buildStatusBar() gtk.Widgetter {
 	return box
 }
 
+// sizedWindow is the part of the window restoreWindow drives: a seam, so the
+// restore is testable without a display.
+type sizedWindow interface {
+	SetDefaultSize(w, h int)
+	Maximize()
+}
+
+// restoreWindow applies the saved geometry, or the start size when there is
+// none. The size is set either way — it is what un-maximizing returns to — and
+// a window saved maximized comes back maximized; saveWindow stored that bit
+// and nothing read it. It returns the width it set.
+func restoreWindow(win sizedWindow, g store.Geometry, ok bool, w, h int) int {
+	if ok {
+		w, h = g.Width, g.Height
+	}
+	win.SetDefaultSize(w, h)
+	if ok && g.Maximized {
+		win.Maximize()
+	}
+	return w
+}
+
 func (a *App) saveWindow() {
 	if a.win == nil || a.opts.Store == nil {
 		return
@@ -753,7 +773,10 @@ func (a *App) outLocation() (name, base string) {
 // full forces the discovery cache to be re-walked; an ordinary tick trusts it.
 func (a *App) refresh(full bool) {
 	if a.refreshing {
+		// A full request folds into the replay: Rescan pressed mid-scan asked
+		// for a re-walk, and replaying it as an ordinary tick dropped that.
 		a.dirty = true
+		a.dirtyFull = a.dirtyFull || full
 		return
 	}
 	a.refreshing = true
@@ -813,12 +836,19 @@ func (a *App) refresh(full bool) {
 			} else {
 				a.setRows(rows)
 			}
-			if a.dirty {
-				a.dirty = false
-				a.refresh(false)
+			if again, full := a.takeDirty(); again {
+				a.refresh(full)
 			}
 		})
 	}()
+}
+
+// takeDirty reports whether a scan was requested while the last one ran, and
+// whether any of those requests was a full one; it clears both.
+func (a *App) takeDirty() (again, full bool) {
+	again, full = a.dirty, a.dirtyFull
+	a.dirty, a.dirtyFull = false, false
+	return again, full
 }
 
 // setRows folds a completed scan into the model. Main thread only.
@@ -1286,7 +1316,18 @@ func (a *App) flushJobsSoon() { a.jobsFlush.mark(jobsFlushDelay, a.flushJobs) }
 // persistJobsSoon schedules one persistJobs, so the snapshot is taken when it
 // is written rather than once per transition (the store's own debounce only
 // ever covered the disk write).
-func (a *App) persistJobsSoon() { a.persistSoon.mark(persistJobsDelay, a.persistJobs) }
+func (a *App) persistJobsSoon() { a.persistSoon.mark(persistJobsDelay, a.persistJobsLive) }
+
+// persistJobsLive is persistJobs while the window is up. The store's run
+// history is built from the list it writes, and it lands a coalescer delay
+// after the flush that already rebuilt the Jobs page's History for the same
+// completion — from the history as it was before the run was in it.
+func (a *App) persistJobsLive() {
+	a.persistJobs()
+	if a.detail != nil {
+		a.detail.historyMoved()
+	}
+}
 
 const (
 	jobsFlushDelay   = 100  // ms: a burst of transitions is one repaint
@@ -1298,7 +1339,13 @@ const (
 // changes what the Job and Status cells should say, and a redraw of a widget
 // GTK never re-bound repaints the previous words.
 func (a *App) flushJobs() {
-	a.repaintRows()
+	a.repaintColumns(jobColumns...)
+	// A transition moves a row's displayed state, which is what the state
+	// chips select on: without this a row whose job starts under the Running
+	// chip appears only at the next scan, and a finished one stays listed.
+	if a.cfilt != nil && jobsMoveFilter(a.activeFilter()) {
+		a.cfilt.Changed(gtk.FilterChangeDifferent)
+	}
 	a.view.QueueDraw()
 	a.resortJobs()
 	a.refreshStatus()
@@ -1309,6 +1356,14 @@ func (a *App) flushJobs() {
 	if a.jobsPage != nil {
 		a.jobsPage.reload()
 	}
+}
+
+// jobsMoveFilter reports whether the filter chip id selects on something a job
+// transition can move: the state chips, which compare displayState. Behind and
+// the usage gap are about the scan and the usage index, and "" is every row.
+func jobsMoveFilter(id string) bool {
+	_, ok := graphstate.ParseState(id)
+	return ok
 }
 
 // coalescer runs a function once, delay after the first of any number of
@@ -1777,17 +1832,36 @@ func saveWarning(st *store.Store) string {
 		return ""
 	}
 	if err := st.SaveError(); err != nil {
-		return "⚠ settings not saved: " + ellipsis(err.Error(), 80)
+		return "⚠ settings not saved: " + saveCause(err)
 	}
 	return ""
 }
 
-// noteSaveError logs and toasts a save failure the first time it shows.
+// saveCause is the reason a save failed, without the path: the innermost
+// errno of a path or link error ("file exists", "no space left on device").
+// The full error names the atomic write's temp file, which is different on
+// every attempt — so as the bar text and the dedupe key it made each retry a
+// new failure, logged and toasted about once a second, while the ellipsis cut
+// the one part worth reading.
+func saveCause(err error) string {
+	var le *os.LinkError
+	if errors.As(err, &le) {
+		return le.Err.Error()
+	}
+	var pe *fs.PathError
+	if errors.As(err, &pe) {
+		return pe.Err.Error()
+	}
+	return ellipsis(err.Error(), 80)
+}
+
+// noteSaveError logs and toasts a save failure the first time it shows; the
+// log line carries the full error, path and all.
 func (a *App) noteSaveError(w string) {
 	if w == a.saveErrShown {
 		return
 	}
 	a.saveErrShown = w
-	applog.Errorf("store: %s", w)
+	applog.Errorf("store: %v", a.opts.Store.SaveError())
 	a.toast(w)
 }
