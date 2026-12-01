@@ -1075,6 +1075,16 @@ func verdictKey(backend, model string) string {
 // enough that a model fixed upstream is retried the same afternoon.
 const openCodeVerdictTTL = 30 * time.Minute
 
+// openCodeUnreachable remembers, per verdictKey, when the gateway last could
+// not be reached. It is not a verdict — the job is still let through — but a
+// sweep of forty rows against a black-holed network must not pay a 30 s dial
+// per row to learn the same thing forty times.
+var openCodeUnreachable sync.Map // verdictKey -> time.Time
+
+// openCodeUnreachableTTL is how long that memory lasts: about one sweep's
+// submit, and short enough that a network that comes back is asked again.
+const openCodeUnreachableTTL = 60 * time.Second
+
 // OpenCodeVerdict is the cached answer for a model, without touching the
 // network: known is false when it has never been asked.
 func OpenCodeVerdict(backend, model string) (known, ok bool, detail string) {
@@ -1109,6 +1119,10 @@ func VerifyOpenCodeModel(ctx context.Context, backend, model string) (bool, stri
 		applog.Debugf("opencode verify: %s %s — cached verdict ok=%t %s", plan.Backend, model, ok, detail)
 		return ok, detail
 	}
+	vkey := verdictKey(plan.Backend, model)
+	if at, hit := openCodeUnreachable.Load(vkey); hit && time.Since(at.(time.Time)) < openCodeUnreachableTTL {
+		return true, ""
+	}
 	key := strings.TrimSpace(os.Getenv(plan.KeyVar))
 	if key == "" {
 		applog.Warnf("opencode verify: %s %s — %s is not set in ggraphify's environment", plan.Backend, model, plan.KeyVar)
@@ -1139,8 +1153,10 @@ func VerifyOpenCodeModel(ctx context.Context, backend, model string) (bool, stri
 		// said, because the run that follows will hit the same wall.
 		applog.Warnf("opencode verify: %s %s — gateway %s unreachable, letting the job through unverified: %v",
 			plan.Backend, model, OpenCodeUpstream(plan.Backend), err)
+		openCodeUnreachable.Store(vkey, time.Now())
 		return true, "" // unreachable now says nothing about the model
 	}
+	openCodeUnreachable.Delete(vkey)
 	defer func() { _ = resp.Body.Close() }()
 	raw, _ := io.ReadAll(io.LimitReader(resp.Body, 4<<10))
 
@@ -1151,7 +1167,7 @@ func VerifyOpenCodeModel(ctx context.Context, backend, model string) (bool, stri
 			verdict.detail += " — " + msg
 		}
 	}
-	openCodeVerdicts.Store(verdictKey(plan.Backend, model), verdict)
+	openCodeVerdicts.Store(vkey, verdict)
 	if verdict.ok {
 		applog.Infof("opencode verify: %s %s — gateway answered in %s",
 			plan.Backend, model, time.Since(started).Round(time.Millisecond))

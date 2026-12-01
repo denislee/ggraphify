@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"io"
+	"net"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -11,6 +12,7 @@ import (
 	"strings"
 	"sync/atomic"
 	"testing"
+	"time"
 )
 
 // isolateHome points ProvidersPath at a scratch directory and clears every
@@ -520,10 +522,8 @@ func TestOpenCodeLabelNamesThePriceAndTheWindow(t *testing.T) {
 func resetVerdicts(t *testing.T) {
 	t.Helper()
 	clear := func() {
-		openCodeVerdicts.Range(func(k, _ any) bool {
-			openCodeVerdicts.Delete(k)
-			return true
-		})
+		openCodeVerdicts.Clear()
+		openCodeUnreachable.Clear()
 	}
 	clear()
 	t.Cleanup(clear)
@@ -599,6 +599,50 @@ func TestAnUnreachableGatewayIsNotAVerdictAboutTheModel(t *testing.T) {
 	}
 	if known, _, _ := OpenCodeVerdict(OpenCodeBackend, "some-model"); known {
 		t.Error("a network failure was cached as a verdict about the model")
+	}
+}
+
+// Round-3 W2: an unreachable gateway is remembered for a minute per model, so
+// a sweep's preflights dial it once rather than once per row — still letting
+// every job through, and still asking again once the minute is up.
+func TestAnUnreachableGatewayIsDialledOncePerSweep(t *testing.T) {
+	isolateHome(t)
+	resetVerdicts(t)
+	t.Setenv(OpenCodeKeyVar, "sk-test")
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	var dials atomic.Int32
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			dials.Add(1)
+			_ = c.Close() // a gateway that hangs up: unreachable, not a verdict
+		}
+	}()
+	t.Cleanup(func() { _ = ln.Close() })
+	t.Setenv(OpenCodeBaseURLVar, "http://"+ln.Addr().String()+"/v1")
+
+	for range 5 {
+		if err := PreflightOpenCode(OpenCodeBackend, nil, "some-model"); err != nil {
+			t.Fatalf("an unreachable gateway refused the run: %v", err)
+		}
+	}
+	if got := dials.Load(); got != 1 {
+		t.Fatalf("5 preflights dialled the gateway %d times, want 1", got)
+	}
+	if known, _, _ := OpenCodeVerdict(OpenCodeBackend, "some-model"); known {
+		t.Error("a network failure was cached as a verdict about the model")
+	}
+	// Past the minute, it is asked again.
+	openCodeUnreachable.Store(verdictKey(OpenCodeBackend, "some-model"), time.Now().Add(-2*openCodeUnreachableTTL))
+	_ = PreflightOpenCode(OpenCodeBackend, nil, "some-model")
+	if got := dials.Load(); got != 2 {
+		t.Fatalf("an expired unreachable memory was not re-asked: %d dials", got)
 	}
 }
 

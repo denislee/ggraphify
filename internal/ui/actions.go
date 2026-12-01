@@ -180,16 +180,50 @@ func (a *App) costOf(kind string, rows []board.Row) gfy.Cost {
 	return gfy.CostFor(kind, backend)
 }
 
+// submitItem is one row's job, resolved on the GTK thread before submitting.
+type submitItem struct {
+	row board.Row
+	p   gfy.Params
+	env gfy.Env
+}
+
 // submit queues the jobs. No gate here: run() and confirm() own that decision.
+//
+// An OpenCode backend asks its gateway for one token per model before a run
+// (PreflightOpenCode, inside SubmitCmd), which can take up to 30 s. That ask is
+// made here first, off the GTK thread, once per row in a goroutine whose
+// answers land in gfy's per-model caches; the submit loop then runs back on
+// the GTK thread with idle and finds every answer already cached.
 func (a *App) submit(kind string, rows []board.Row, mutate func(*gfy.Params)) {
-	n := 0
+	items := make([]submitItem, 0, len(rows))
+	preflight := false
 	for _, r := range rows {
 		p := a.paramsFor(kind, r)
 		if mutate != nil {
 			mutate(&p)
 		}
+		items = append(items, submitItem{row: r, p: p, env: a.opts.Store.Overlay(r.Path)})
+		preflight = preflight || gfy.IsOpenCodeBackend(p.Backend)
+	}
+	if !preflight {
+		a.submitItems(kind, items)
+		return
+	}
+	go func() {
+		for _, it := range items {
+			_ = gfy.PreflightOpenCode(it.p.Backend, it.env, it.p.Model)
+		}
+		idle(func() { a.submitItems(kind, items) })
+	}()
+}
+
+// submitItems is submit's loop, on the GTK thread.
+func (a *App) submitItems(kind string, items []submitItem) {
+	n := 0
+	for _, it := range items {
+		r, p := it.row, it.p
 		label := gfy.Title(kind) + " · " + r.Name
-		if _, err := a.runner.SubmitCmd(kind, r.Path, label, p, a.opts.Store.Overlay(r.Path)); err != nil {
+		if _, err := a.runner.SubmitCmd(kind, r.Path, label, p, it.env); err != nil {
 			// A refusal about the local model server is about the MACHINE,
 			// not about this row: every remaining row would be refused for
 			// the identical reason, so it is said once and the rest are not
@@ -205,7 +239,7 @@ func (a *App) submit(kind string, rows []board.Row, mutate func(*gfy.Params)) {
 		return
 	}
 	if n == 1 {
-		a.toastf("queued %s on %s", gfy.Title(kind), rows[0].Name)
+		a.toastf("queued %s on %s", gfy.Title(kind), items[0].row.Name)
 	} else {
 		a.toastf("queued %s on %s", gfy.Title(kind), plural(n, "repo", "repos"))
 	}
