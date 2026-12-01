@@ -36,20 +36,19 @@ type BackendChoice struct {
 // (when installed), both OpenCode plans (when the key is exported) and a local
 // model server (when one answers) — the ones that need nothing bought.
 //
-// owner is the backend the model setting belongs to, and model is that
+// except is the backend the model setting belongs to, and model is that
 // setting. Both matter to two of the verdicts: an OpenCode model has to exist
 // on the plan it was chosen for, and a local server has to have pulled the one
 // being asked for.
 //
 // It probes ports and reads the filesystem, so it belongs off a UI thread.
 //
-// skip, when set, names a backend whose verdict is
-// skipped: a caller that is going to discard that entry does not need it
-// probed, and some of these probes open a port.
-func backendChoices(owner, model string, skip *string) []BackendChoice {
+// except is also left out of the list, unprobed: the only caller is asking
+// for alternatives to it, and some of these probes open a port.
+func backendChoices(except, model string) []BackendChoice {
 	var out []BackendChoice
 	add := func(name, label string) {
-		if skip != nil && name == *skip {
+		if name == except {
 			return
 		}
 		c := BackendChoice{Name: name, Label: label, Local: IsLocalBackend(name)}
@@ -62,7 +61,7 @@ func backendChoices(owner, model string, skip *string) []BackendChoice {
 			// question is "would this plan work at all", and blank is what
 			// asks it.
 			m := ""
-			if name == OpenCodePlanFor(owner).Backend && IsOpenCodeBackend(owner) {
+			if name == OpenCodePlanFor(except).Backend && IsOpenCodeBackend(except) {
 				m = model
 			}
 			c.Ready, c.Why = OpenCodeReady(name, m)
@@ -101,7 +100,7 @@ func backendChoices(owner, model string, skip *string) []BackendChoice {
 func ReadyBackends(except, model string) []BackendChoice {
 	except = strings.TrimSpace(except)
 	var out []BackendChoice
-	for _, c := range backendChoices(except, model, &except) {
+	for _, c := range backendChoices(except, model) {
 		if !c.Ready {
 			continue
 		}

@@ -30,10 +30,10 @@ import (
 // memory, and anything past that is a selection they made deliberately.
 const cancelAllConfirmAt = 5
 
-// cancelAllNeedsConfirm decides whether the click is asked about. Running jobs
-// deliberately do not count — killing those is the recoverable direction, and
+// cancelAllNeedsConfirm decides whether the click is asked about, from the
+// queued count alone. Running jobs deliberately do not count — killing those is the recoverable direction, and
 // it is what the button is for.
-func cancelAllNeedsConfirm(queued, _ int) bool {
+func cancelAllNeedsConfirm(queued int) bool {
 	return queued > cancelAllConfirmAt
 }
 
@@ -50,7 +50,7 @@ func (a *App) cancelAll(after func()) {
 	if queued+running == 0 {
 		return
 	}
-	if !cancelAllNeedsConfirm(queued, running) {
+	if !cancelAllNeedsConfirm(queued) {
 		a.doCancelAll(queued, running, after)
 		return
 	}

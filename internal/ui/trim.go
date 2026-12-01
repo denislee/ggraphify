@@ -21,7 +21,7 @@ type trimmer struct {
 	last    atomic.Int64 // unix nanos of the last trim started
 	running atomic.Bool
 	now     func() time.Time
-	trim    func() bool
+	trim    func()
 }
 
 func newTrimmer() *trimmer {
@@ -31,9 +31,7 @@ func newTrimmer() *trimmer {
 // start runs the periodic trim for the life of the process.
 func (t *trimmer) start() {
 	go func() {
-		tk := time.NewTicker(trimEvery)
-		defer tk.Stop()
-		for range tk.C {
+		for range time.NewTicker(trimEvery).C {
 			t.run(false)
 		}
 	}()
@@ -41,20 +39,20 @@ func (t *trimmer) start() {
 
 // soon asks for a trim after a large rebuild, unless one ran within
 // trimAfterGap or is still running. It never blocks.
-func (t *trimmer) soon() bool {
+func (t *trimmer) soon() {
 	if t == nil {
-		return false
+		return
 	}
-	return t.run(true)
+	t.run(true)
 }
 
-func (t *trimmer) run(async bool) bool {
+func (t *trimmer) run(async bool) {
 	now := t.now().UnixNano()
 	if async && now-t.last.Load() < int64(trimAfterGap) {
-		return false
+		return
 	}
 	if !t.running.CompareAndSwap(false, true) {
-		return false
+		return
 	}
 	t.last.Store(now)
 	do := func() {
@@ -66,5 +64,4 @@ func (t *trimmer) run(async bool) bool {
 	} else {
 		do()
 	}
-	return true
 }

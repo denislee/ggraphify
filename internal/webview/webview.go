@@ -17,10 +17,9 @@ package webview
 #include <stdlib.h>
 #include <gtk/gtk.h>
 
-// The three symbols the Visualize page needs, resolved at run time.
+// The two symbols the Visualize page needs, resolved at run time.
 typedef GtkWidget *(*webkit_web_view_new_fn)(void);
 typedef void (*webkit_web_view_load_uri_fn)(GtkWidget *, const char *);
-typedef const char *(*webkit_get_version_fn)(void);
 
 static void *wk_handle = NULL;
 static webkit_web_view_new_fn wk_new = NULL;

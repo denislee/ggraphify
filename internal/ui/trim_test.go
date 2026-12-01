@@ -12,45 +12,43 @@ func TestTrimmerSoonIsThrottled(t *testing.T) {
 	done := make(chan struct{}, 4)
 	tr := &trimmer{
 		now:  func() time.Time { return clock },
-		trim: func() bool { calls.Add(1); done <- struct{}{}; return true },
+		trim: func() { calls.Add(1); done <- struct{}{} },
 	}
-	wait := func() {
-		select {
-		case <-done:
-		case <-time.After(2 * time.Second):
-			t.Fatal("trim did not run")
+	// settle waits for every trim started so far to finish, then reports how
+	// many have run in total.
+	settle := func(want int32) {
+		t.Helper()
+		deadline := time.After(2 * time.Second)
+		for calls.Load() < want {
+			select {
+			case <-done:
+			case <-deadline:
+				t.Fatalf("trim calls = %d, want %d", calls.Load(), want)
+			}
 		}
 		for tr.running.Load() {
 			time.Sleep(time.Millisecond)
 		}
+		if got := calls.Load(); got != want {
+			t.Fatalf("trim calls = %d, want %d", got, want)
+		}
 	}
-	if !tr.soon() {
-		t.Fatal("first soon() should trim")
-	}
-	wait()
+	tr.soon()
+	settle(1) // the first soon() trims
 	clock = clock.Add(trimAfterGap / 2)
-	if tr.soon() {
-		t.Fatal("soon() within the gap should not trim")
-	}
+	tr.soon()
+	time.Sleep(10 * time.Millisecond)
+	settle(1) // within the gap it does not
 	clock = clock.Add(trimAfterGap)
-	if !tr.soon() {
-		t.Fatal("soon() after the gap should trim")
-	}
-	wait()
+	tr.soon()
+	settle(2) // after the gap it does
 	// The periodic path ignores the gap.
-	if !tr.run(false) {
-		t.Fatal("periodic run should trim")
-	}
-	<-done
-	if got := calls.Load(); got != 3 {
-		t.Fatalf("trim calls = %d, want 3", got)
-	}
+	tr.run(false)
+	settle(3)
 	var nilT *trimmer
-	if nilT.soon() {
-		t.Fatal("nil trimmer must be a no-op")
-	}
+	nilT.soon() // a nil trimmer is a no-op, not a panic
 }
 
 func TestMallocTrimRuns(t *testing.T) {
-	_ = mallocTrim() // must not crash; result depends on the heap state
+	mallocTrim() // must not crash
 }
