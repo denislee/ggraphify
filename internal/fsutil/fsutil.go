@@ -17,6 +17,16 @@ func Exists(p string) bool {
 	return err == nil
 }
 
+// FileID is enough of a stat to tell that a file was rewritten: size, mtime
+// and inode. git updates a ref by renaming a lock file into place, so the
+// inode moves even when two writes of the same size land in one mtime tick.
+// The zero FileID means the file could not be stat'ed.
+type FileID struct {
+	Size  int64
+	ModNS int64
+	Ino   uint64
+}
+
 // Lexists reports whether p can be lstat'ed, without allocating a FileInfo:
 // the drift walk asks it of every directory it enters.
 func Lexists(p string) bool {

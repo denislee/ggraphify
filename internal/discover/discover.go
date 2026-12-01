@@ -14,11 +14,14 @@ import (
 	"encoding/hex"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/dns/ggraphify/internal/fsutil"
 )
 
 // DefaultDepth is how far below a root a checkout may sit before the walk
@@ -617,36 +620,101 @@ func Worktrees(gitDir string) []string {
 	return out
 }
 
+// headEntry is one git directory's resolved HEAD and the files that decided
+// it, with their FileIDs when it was read.
+type headEntry struct {
+	paths       []string
+	ids         []fsutil.FileID
+	branch, sha string
+}
+
+// heads memoises head per git directory. refreshHeads re-resolves every
+// checkout on every board scan, and most of them resolve through packed-refs:
+// re-reading those was ~40% of a warm all-hit scan's allocations, to learn
+// nothing had moved.
+var heads struct {
+	sync.Mutex
+	m map[string]*headEntry
+}
+
 // head reads the branch and resolved HEAD out of a git directory without
-// running git. It understands the three shapes that occur in practice: a
-// symbolic ref into refs/heads, a loose ref file, and packed-refs.
+// running git, answering from the memo while none of the files that decided
+// the last answer has been rewritten.
 func head(gitDir string) (branch, sha string) {
-	b, err := os.ReadFile(filepath.Join(gitDir, "HEAD"))
+	heads.Lock()
+	e := heads.m[gitDir]
+	heads.Unlock()
+	if e != nil && e.unchanged() {
+		return e.branch, e.sha
+	}
+	// The first read only learns which files decide the answer; they are
+	// stat'ed before the second read, so a write racing the two is seen as a
+	// changed FileID next time rather than cached as current.
+	_, _, paths := readHead(gitDir)
+	ids := make([]fsutil.FileID, len(paths))
+	for i, p := range paths {
+		ids[i] = fsutil.StatID(p)
+	}
+	branch, sha, again := readHead(gitDir)
+	if slices.Equal(paths, again) && (branch != "" || sha != "") {
+		heads.Lock()
+		if heads.m == nil {
+			heads.m = map[string]*headEntry{}
+		}
+		heads.m[gitDir] = &headEntry{paths: paths, ids: ids, branch: branch, sha: sha}
+		heads.Unlock()
+	}
+	return branch, sha
+}
+
+func (e *headEntry) unchanged() bool {
+	for i, p := range e.paths {
+		if fsutil.StatID(p) != e.ids[i] {
+			return false
+		}
+	}
+	return true
+}
+
+// readHead is head without the memo. It understands the three shapes that
+// occur in practice: a symbolic ref into refs/heads, a loose ref file, and
+// packed-refs. paths are every file the answer depends on, including the ones
+// that do not exist now but would change it by appearing.
+func readHead(gitDir string) (branch, sha string, paths []string) {
+	headPath := filepath.Join(gitDir, "HEAD")
+	paths = []string{headPath}
+	b, err := os.ReadFile(headPath)
 	if err != nil {
-		return "", ""
+		return "", "", paths
 	}
 	line := strings.TrimSpace(string(b))
 	if !strings.HasPrefix(line, "ref:") {
 		// Detached HEAD: the file is the object id itself.
-		return "", hexOnly(line)
+		return "", hexOnly(line), paths
 	}
 	ref := strings.TrimSpace(strings.TrimPrefix(line, "ref:"))
 	branch = strings.TrimPrefix(ref, "refs/heads/")
-	if v, err := os.ReadFile(filepath.Join(gitDir, filepath.FromSlash(ref))); err == nil {
-		return branch, hexOnly(strings.TrimSpace(string(v)))
+	loose := filepath.Join(gitDir, filepath.FromSlash(ref))
+	paths = append(paths, loose, filepath.Join(gitDir, "commondir"), filepath.Join(gitDir, "packed-refs"))
+	cd := commonDir(gitDir)
+	if cd != "" && cd != gitDir {
+		paths = append(paths, filepath.Join(cd, filepath.FromSlash(ref)), filepath.Join(cd, "packed-refs"))
+	}
+	if v, err := os.ReadFile(loose); err == nil {
+		return branch, hexOnly(strings.TrimSpace(string(v))), paths
 	}
 	// A worktree's own refs live in the common dir, and a repacked repository
 	// has no loose ref file at all. commonDir resolves the first; packed-refs
 	// answers the second.
-	if cd := commonDir(gitDir); cd != "" && cd != gitDir {
+	if cd != "" && cd != gitDir {
 		if v, err := os.ReadFile(filepath.Join(cd, filepath.FromSlash(ref))); err == nil {
-			return branch, hexOnly(strings.TrimSpace(string(v)))
+			return branch, hexOnly(strings.TrimSpace(string(v))), paths
 		}
 		if s := packed(cd, ref); s != "" {
-			return branch, s
+			return branch, s, paths
 		}
 	}
-	return branch, packed(gitDir, ref)
+	return branch, packed(gitDir, ref), paths
 }
 
 // commonDir is the shared .git of a linked worktree, or "" when this is an
