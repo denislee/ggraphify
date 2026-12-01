@@ -42,3 +42,27 @@ func TestSaveSkipsUnchangedBytes(t *testing.T) {
 		t.Fatal(err)
 	}
 }
+
+// TestSaveRepairsAnExternalRewrite pins W34: the digest skip also needs the
+// file to be the one this store wrote. Overwritten behind its back with other
+// bytes, the next save writes again instead of trusting the old digest.
+func TestSaveRepairsAnExternalRewrite(t *testing.T) {
+	s, path := tempStore(t)
+	writes := 0
+	s.beforeRename = func() { writes++ }
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte("{\"version\":0}\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	if err := s.Save(); err != nil {
+		t.Fatal(err)
+	}
+	if writes != 2 {
+		t.Fatalf("a file rewritten externally was not repaired (%d writes, want 2)", writes)
+	}
+	if b, _ := os.ReadFile(path); string(b) == "{\"version\":0}\n" {
+		t.Fatal("the foreign bytes are still on disk")
+	}
+}

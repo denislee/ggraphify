@@ -25,6 +25,7 @@ import (
 	"time"
 
 	"github.com/dns/ggraphify/internal/discover"
+	"github.com/dns/ggraphify/internal/fsutil"
 	"github.com/dns/ggraphify/internal/gfy"
 	"github.com/dns/ggraphify/internal/graphstate"
 )
@@ -655,6 +656,10 @@ type Store struct {
 	// most debounced saves — a job list re-set with nothing new, a baseline
 	// re-recorded unchanged — wrote the same 400 KB again.
 	written [sha256.Size]byte
+	// writtenID is the file's size, mtime and inode right after that rename.
+	// The skip also needs the file to still be that file: one rewritten
+	// behind the store's back with other bytes is repaired, not trusted.
+	writtenID fsutil.FileID
 
 	// saveMu serializes whole saves — snapshot, write, rename — so a debounce
 	// callback already running when Flush is called cannot rename an older
@@ -1208,7 +1213,7 @@ func (s *Store) save() error {
 	b = append(b, '\n')
 	sum := sha256.Sum256(b)
 	if sum == s.written {
-		if _, err := os.Stat(path); err == nil {
+		if id := fsutil.StatID(path); id != (fsutil.FileID{}) && id == s.writtenID {
 			return nil
 		}
 	}
@@ -1242,7 +1247,7 @@ func (s *Store) save() error {
 	if err := os.Rename(name, path); err != nil {
 		return err
 	}
-	s.written = sum
+	s.written, s.writtenID = sum, fsutil.StatID(path)
 	return nil
 }
 
