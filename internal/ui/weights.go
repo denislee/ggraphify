@@ -80,11 +80,6 @@ func (a *App) settingsWeights() *adw.PreferencesGroup {
 		inForce:  func(s store.Settings) string { b, _ := s.BackendFor(gfy.Light); return b },
 	})
 
-	// The "same as …" label names the backend it follows, so every row has to
-	// be retitled when a tier above it moves — a row that says it follows
-	// claude after the user has switched to ollama is worse than one that
-	// says nothing. The Backend picker calls this; so does any pin change.
-	a.weightApply = func(string) { a.refreshPins() }
 	return g
 }
 
@@ -184,7 +179,7 @@ type pin struct {
 // The model is per-pin because Model is one field shared by every backend and
 // a model id is not portable between them: the moment two pins name different
 // backends, one shared id is wrong for one of them.
-func (a *App) pinRows(g *adw.PreferencesGroup, p pin) *adw.ComboRow {
+func (a *App) pinRows(g *adw.PreferencesGroup, p pin) {
 	choices := weightChoices()
 	set := a.opts.Store.Settings()
 	backend, model := p.get(set)
@@ -252,14 +247,13 @@ func (a *App) pinRows(g *adw.PreferencesGroup, p pin) *adw.ComboRow {
 	// Once now, so the row is built with the suffix and the model-row state
 	// it would otherwise only acquire on the first change somewhere above it.
 	a.refreshPins()
-	// The dropdown is returned for the test that drives it: a selection made
-	// programmatically goes through the same ::selected handler a click does.
-	return combo
 }
 
 // refreshPins restates every pin row from the settings as they now stand: each
 // row says which tier it follows and where that lands, and a change anywhere
-// above moves what it lands on.
+// above moves what it lands on. A row that says it follows claude after the
+// user has switched to ollama is worse than one that says nothing, so the
+// Backend picker calls this, and so does any pin change.
 //
 // It needs no re-entrancy guard because it writes no widget property anything
 // listens to — subtitles and sensitivity, never a model or a selection.

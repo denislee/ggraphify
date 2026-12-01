@@ -104,7 +104,6 @@ type dockJobRow struct {
 	status *gtk.Label
 	// entry is the row's latest entry, read by the lazy tooltip on hover.
 	entry dockEntry
-	row   *gtk.ListBoxRow
 	// prog is the running job's progress bar. It is filled when the job's
 	// output carries a fraction and pulsed when it does not, on the same
 	// tick that repaints the elapsed time.
@@ -680,7 +679,7 @@ func (d *dockPane) jobRow(e dockEntry) *gtk.ListBoxRow {
 		row.ConnectActivate(func() { d.a.selectRepo(repo) })
 	}
 
-	dr := &dockJobRow{id: s.ID, class: class, text: text, status: status, entry: e, row: row, prog: prog}
+	dr := &dockJobRow{id: s.ID, class: class, text: text, status: status, entry: e, prog: prog}
 	// Built on hover, not every tick: it carries the command line and the
 	// elapsed time, so a tooltip set per tick changed every second and made
 	// GTK re-query it under the pointer.

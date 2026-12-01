@@ -45,7 +45,7 @@ const (
 	// Two: once in case the failure was transient, and never again after
 	// that, because a third identical run is a third identical failure.
 	DefaultAttempts = 2
-	// DefaultMeteredPerDay is how many BILLED chains the loop may start
+	// MeteredPerDay is how many BILLED chains the loop may start
 	// against one repository in any rolling MeteredWindow. Attempts and the
 	// cooldown bound how often the loop repeats itself on one defect; this
 	// bounds what it spends on a repository whose defects keep changing —
@@ -53,9 +53,9 @@ const (
 	// drift → update → unnamed → label → healthy — each of which looks like
 	// fresh progress to the per-signature budget. Three covers an extraction
 	// plus a relabel or two on a working day, and nothing like a night of
-	// them.
-	DefaultMeteredPerDay = 3
-	// MeteredWindow is the rolling window DefaultMeteredPerDay counts over.
+	// them. It is fixed: no setting moves it, and there is no "unlimited".
+	MeteredPerDay = 3
+	// MeteredWindow is the rolling window MeteredPerDay counts over.
 	MeteredWindow = 24 * time.Hour
 )
 
@@ -127,9 +127,6 @@ type Policy struct {
 	Max      int
 	Cooldown time.Duration
 	Attempts int
-	// MeteredPerDay caps billed chains per repository per MeteredWindow. Zero
-	// means DefaultMeteredPerDay; there is no "unlimited".
-	MeteredPerDay int
 }
 
 // withDefaults fills the zeroes, so a Policy built from a settings file that
@@ -143,9 +140,6 @@ func (p Policy) withDefaults() Policy {
 	}
 	if p.Attempts <= 0 {
 		p.Attempts = DefaultAttempts
-	}
-	if p.MeteredPerDay <= 0 {
-		p.MeteredPerDay = DefaultMeteredPerDay
 	}
 	return p
 }
@@ -224,11 +218,8 @@ type Skip struct {
 // Stuck is a repository the loop has given up on: the same defects survived
 // Attempts fixes, so a further identical run is a further identical failure.
 type Stuck struct {
-	Path string
 	Name string
 	Sig  string
-	// Tries is how many attempts it took to conclude that.
-	Tries int
 	// Err is the last failure, when the attempts failed rather than merely
 	// achieved nothing.
 	Err string
@@ -530,7 +521,7 @@ func (e *Engine) Plan(cands []Candidate, pol Policy) (actions []Action, skips []
 		}
 		plan := planFor(c, pol, allow)
 		billed := plan.Metered() && !pol.Local
-		if billed && e.meteredSpent(c.Path, now) >= pol.MeteredPerDay {
+		if billed && e.meteredSpent(c.Path, now) >= MeteredPerDay {
 			// The day's billed budget for this repository is gone. Whatever
 			// is free in the plan still runs; the LLM steps wait for the
 			// window to roll rather than for a signature to change, because
@@ -538,7 +529,7 @@ func (e *Engine) Plan(cands []Candidate, pol Policy) (actions []Action, skips []
 			// money in a loop looks like.
 			plan, billed = planFor(c, pol, false), false
 			if plan.Empty() {
-				skips = append(skips, Skip{c.Path, c.Name, meteredCapped(pol.MeteredPerDay)})
+				skips = append(skips, Skip{c.Path, c.Name, meteredCapped(MeteredPerDay)})
 				continue
 			}
 		}
@@ -829,8 +820,8 @@ func (e *Engine) Declare(cands []Candidate, pol Policy) []Stuck {
 			continue
 		}
 		rec.declared = true
-		out = append(out, Stuck{Path: c.Path, Name: c.Name, Sig: rec.sig,
-			Tries: rec.attempts, Err: rec.err, Why: stuckWhy(rec.sig, rec.attempts)})
+		out = append(out, Stuck{Name: c.Name, Sig: rec.sig, Err: rec.err,
+			Why: stuckWhy(rec.sig, rec.attempts)})
 	}
 	return out
 }

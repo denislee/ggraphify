@@ -105,8 +105,8 @@ func TestBilledRunsAreCappedPerRepositoryPerDay(t *testing.T) {
 		}
 		*now = now.Add(DefaultCooldown + time.Second)
 	}
-	if billed != DefaultMeteredPerDay {
-		t.Fatalf("%d billed runs inside a day, want the cap of %d", billed, DefaultMeteredPerDay)
+	if billed != MeteredPerDay {
+		t.Fatalf("%d billed runs inside a day, want the cap of %d", billed, MeteredPerDay)
 	}
 	if free == 0 {
 		t.Fatal("the cap stopped the free fallback as well")
@@ -122,7 +122,7 @@ func TestBilledRunsAreCappedPerRepositoryPerDay(t *testing.T) {
 	// Settings changes and Retry do not refill it.
 	acts2 := acts
 	e.Done(acts2[0], "")
-	for i := 1; i < DefaultMeteredPerDay; i++ {
+	for i := 1; i < MeteredPerDay; i++ {
 		e.Retry("/a")
 		a, _ := e.Plan([]Candidate{unbuilt("/a", "a")}, pol)
 		e.Done(a[0], "")
@@ -140,7 +140,7 @@ func TestALocalModelIsNotMeteredCapped(t *testing.T) {
 	e, _ := fixed(t)
 	pol := on()
 	pol.Local, pol.LocalBackend, pol.LocalModel = true, "ollama", "qwen2.5-coder:7b"
-	for i := 0; i < DefaultMeteredPerDay+2; i++ {
+	for i := 0; i < MeteredPerDay+2; i++ {
 		e.Retry("/a")
 		acts, _ := e.Plan([]Candidate{unbuilt("/a", "a")}, pol)
 		if len(acts) != 1 || !acts[0].Plan.Metered() {

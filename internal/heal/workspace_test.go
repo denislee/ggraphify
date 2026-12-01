@@ -12,8 +12,7 @@ import (
 
 func federation(missing, orphans []string) workspace.State {
 	return workspace.State{
-		Root:    "/git",
-		File:    &workspace.File{Path: "/git/graft/workspace.json", Root: "/git", Exists: true},
+		File:    &workspace.File{Path: "/git/graft/workspace.json", Exists: true},
 		Missing: missing,
 		Orphans: orphans,
 	}
@@ -25,7 +24,7 @@ func TestWorkspaceStepCoversDriftOnly(t *testing.T) {
 	}
 	// No workspace.json at all: graft was never pointed at this directory,
 	// and federating it for the first time is a decision, not a repair.
-	if _, ok := WorkspaceStep(workspace.State{Root: "/git", File: &workspace.File{}}); ok {
+	if _, ok := WorkspaceStep(workspace.State{File: &workspace.File{}}); ok {
 		t.Error("the loop federated a directory graft has never federated")
 	}
 	step, ok := WorkspaceStep(federation([]string{"new"}, nil))

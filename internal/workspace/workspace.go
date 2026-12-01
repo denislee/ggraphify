@@ -53,8 +53,6 @@ func Path(root string) string {
 type File struct {
 	// Path is the file this was read from, for the UI to name.
 	Path string
-	// Root is the directory the federation belongs to.
-	Root string
 	// Children is every child graft federates, sorted. They are directory
 	// names relative to the root, which is how graft stores them.
 	Children []string
@@ -70,15 +68,16 @@ type File struct {
 	set map[string]bool
 }
 
+// rawFile is the part of graft's file the board reads. Its version is not
+// read: the children list is all a federation check needs.
 type rawFile struct {
-	Version  int      `json:"version"`
 	Children []string `json:"children"`
 }
 
 // Load reads the federation at root. A missing file is not an error: it is
 // the answer "graft has never federated this directory".
 func Load(root string) *File {
-	f := &File{Path: Path(root), Root: root, set: map[string]bool{}}
+	f := &File{Path: Path(root), set: map[string]bool{}}
 	if f.Path == "" {
 		return f
 	}
@@ -126,8 +125,6 @@ const IssueDrift = "workspace-drift"
 
 // State is one root's verdict: what graft federates versus what is on disk.
 type State struct {
-	// Root is the directory this is about.
-	Root string
 	// File is the federation as read, never nil after Inspect.
 	File *File
 	// Missing is every checkout on disk that graft does not federate, sorted.
@@ -150,7 +147,7 @@ type State struct {
 // directory that happens to hold two checkouts would be answering a question
 // nobody asked. Joining is Inspect's caller's decision — see autofix.Fleet.
 func Inspect(root string, onDisk []string) State {
-	s := State{Root: root, File: Load(root)}
+	s := State{File: Load(root)}
 	if !s.File.Exists || s.File.Err != nil {
 		return s
 	}

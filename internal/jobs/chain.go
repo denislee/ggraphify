@@ -21,8 +21,6 @@ type ChainResult struct {
 	Ran int
 	// Total is how many the chain started with.
 	Total int
-	// Stopped is the step that failed or was cancelled, if one was.
-	Stopped ChainStep
 	// Err is why the chain stopped early. Nil when every step succeeded.
 	Err error
 }
@@ -58,7 +56,7 @@ func (r *Runner) SubmitChain(steps []ChainStep, done func(ChainResult)) {
 		for _, s := range steps {
 			j, err := r.SubmitCmd(s.Kind, s.Repo, s.Label, s.Params, s.Env)
 			if err != nil {
-				res.Stopped, res.Err = s, err
+				res.Err = err
 				break
 			}
 			// Bounded by the runner's life, not by a timeout. A held step
@@ -70,7 +68,7 @@ func (r *Runner) SubmitChain(steps []ChainStep, done func(ChainResult)) {
 			select {
 			case <-j.Done():
 			case <-r.quit:
-				res.Stopped, res.Err = s, errors.New(gfy.Title(s.Kind)+" did not run: the job runner closed")
+				res.Err = errors.New(gfy.Title(s.Kind) + " did not run: the job runner closed")
 			}
 			if res.Err != nil {
 				break
@@ -82,7 +80,6 @@ func (r *Runner) SubmitChain(steps []ChainStep, done func(ChainResult)) {
 			r.mu.Unlock()
 
 			if status != Succeeded {
-				res.Stopped = s
 				switch {
 				case status == Canceled:
 					res.Err = errors.New(gfy.Title(s.Kind) + " was cancelled")

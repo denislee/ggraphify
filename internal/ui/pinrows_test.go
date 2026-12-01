@@ -28,7 +28,7 @@ func TestPinRowSelectionReturns(t *testing.T) {
 	a.opts.Store = st
 
 	g := adw.NewPreferencesGroup()
-	combo := a.pinRows(g, pin{
+	a.pinRows(g, pin{
 		title:     gfy.Title("extract"),
 		what:      "x",
 		follows:   "Heavy work",
@@ -39,6 +39,17 @@ func TestPinRowSelectionReturns(t *testing.T) {
 		inForce:   func(s store.Settings) string { b, _ := s.BackendForKind("extract"); return b },
 	})
 
+	// The dropdown is found in the group rather than returned: a selection
+	// made programmatically goes through the same ::selected handler a click
+	// does. Fetching an existing row is the marshalling -race's checkptr
+	// trips on, so that half runs only in a build without it.
+	if raceOn {
+		t.Skip("driving the dropdown needs a build without -race (see raceOn)")
+	}
+	combo, ok := g.Row(0).(*adw.ComboRow)
+	if !ok {
+		t.Fatalf("row 0 is %T, want the backend dropdown", g.Row(0))
+	}
 	choices := weightChoices()
 	pick := func(backend string) {
 		t.Helper()

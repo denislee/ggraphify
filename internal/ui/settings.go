@@ -502,9 +502,9 @@ func (a *App) settingsJobs() *adw.PreferencesPage {
 		if a.ocApply != nil {
 			a.ocApply(gfy.EffectiveBackend(b))
 		}
-		if a.weightApply != nil {
-			a.weightApply(b)
-		}
+		// The weight-class pins name the backend they follow, so they are
+		// restated whenever it moves.
+		a.refreshPins()
 	}
 	backend.NotifyProperty("selected", func() {
 		s := a.opts.Store.Settings()

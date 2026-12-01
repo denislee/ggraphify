@@ -365,15 +365,13 @@ func (d *detailPane) buildOverview() gtk.Widgetter {
 	return sw
 }
 
-// buildActionGroups lays out every action, grouped by what it costs. The
 // graphAction is one action row whose command reads graph.json. The overview
 // dims these for a repository that has none, so the precondition is visible
 // before the click rather than only in the refusal after it.
 type graphAction struct {
-	kind string
-	row  *adw.ActionRow
-	btn  *gtk.Button
-	sub  string
+	row *adw.ActionRow
+	btn *gtk.Button
+	sub string
 }
 
 // syncActions dims or restores the graph-reading rows for the selected
@@ -395,6 +393,7 @@ func (d *detailPane) syncActions(r *board.Row) {
 	}
 }
 
+// buildActionGroups lays out every action, grouped by what it costs. The
 // grouping is the point: a user should never have to remember which button
 // spends money, because the layout already said so.
 func (d *detailPane) buildActionGroups() *adw.PreferencesGroup {
@@ -433,7 +432,7 @@ func (d *detailPane) buildActionGroups() *adw.PreferencesGroup {
 			return true
 		})
 		if gfy.NeedsGraph(kind) {
-			d.actRows = append(d.actRows, graphAction{kind: kind, row: row, btn: btn, sub: sub})
+			d.actRows = append(d.actRows, graphAction{row: row, btn: btn, sub: sub})
 		}
 		g.Add(row)
 	}

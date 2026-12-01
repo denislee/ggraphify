@@ -108,8 +108,8 @@ func TestChainStopsAtTheFirstFailure(t *testing.T) {
 	if res.Ran != 1 {
 		t.Errorf("Ran = %d, want 1", res.Ran)
 	}
-	if res.Stopped.Kind != "cluster-only" {
-		t.Errorf("Stopped = %q, want cluster-only", res.Stopped.Kind)
+	if res.Err == nil || !strings.Contains(res.Err.Error(), gfy.Title("cluster-only")) {
+		t.Errorf("Err = %v, want it to name cluster-only", res.Err)
 	}
 	b, _ := os.ReadFile(log)
 	if strings.Contains(string(b), "label") {
@@ -136,7 +136,7 @@ func TestChainReportsAPrecheckRefusal(t *testing.T) {
 	r.SubmitChain(chainSteps(repo, "update", "label"), func(res ChainResult) { ch <- res })
 
 	res := waitChain(t, ch)
-	if res.Err == nil || res.Stopped.Kind != "label" {
+	if !errors.Is(res.Err, errPrecheck) {
 		t.Fatalf("result = %+v, want a refusal on label", res)
 	}
 	if res.Ran != 1 {

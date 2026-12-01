@@ -234,13 +234,11 @@ type App struct {
 	// activates it is a dropdown nobody finds.
 	ocApply func(backend string)
 	// The backend pins below the general one: the two weight classes, and the
-	// optional per-command row under each. weightApply is how the Backend
-	// picker restates them when it moves; pinRefresh is one closure per row
-	// that does the restating. None of them touches a dropdown's model or
-	// selection, which is what keeps a refresh from reading as a click — see
-	// pinRows.
-	weightApply func(backend string)
-	pinRefresh  []func()
+	// optional per-command row under each. pinRefresh is one closure per row
+	// that restates it, run through refreshPins whenever the Backend picker
+	// or any pin moves. None of them touches a dropdown's model or selection,
+	// which is what keeps a refresh from reading as a click — see pinRows.
+	pinRefresh []func()
 	// The local-model group: is there a model server on this machine, is it
 	// up, and what has it got. Four rows because the three ways it can be
 	// unusable have three different fixes.

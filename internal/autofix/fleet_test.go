@@ -106,8 +106,7 @@ func TestAJoinRunsAfterTheStepsThatRewriteTheGraph(t *testing.T) {
 
 func federated(root string, missing, orphans []string) Root {
 	return Root{Path: root, Workspace: workspace.State{
-		Root:    root,
-		File:    &workspace.File{Path: root + "/graft/workspace.json", Root: root, Exists: true},
+		File:    &workspace.File{Path: root + "/graft/workspace.json", Exists: true},
 		Missing: missing,
 		Orphans: orphans,
 	}}
