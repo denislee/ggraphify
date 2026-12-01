@@ -261,26 +261,12 @@ func (s Snapshot) Command() string { return gfy.Quote(s.Argv) }
 // delivered on a buffered channel; the UI forwards it to the main thread with
 // glib.IdleAdd and folds it into the board.
 type Event struct {
-	// ID is the job this event is about, on EVERY event. Prefer it to
-	// Job.ID: an Output event carries no snapshot at all (see below), so
-	// Job.ID is zero there and a consumer filtering on it silently drops the
-	// entire log stream.
+	// ID is the job this event is about; it always equals Job.ID.
 	ID uint64
-	// Job is the job's state at the moment of the event — on transitions
-	// only. It is deliberately NOT populated for an Output event: building it
-	// meant taking the runner's global lock, the same one that serializes
-	// dispatch, Snapshot, Cancel and completion, once per pipe read from every
-	// parallel job, to copy a struct the UI then discarded. ID and Gen are
-	// everything an output event actually says.
+	// Job is the job's state at the moment of the event. Only transitions
+	// are events: log output is not, and the panes poll Log.Gen() on their
+	// own tick instead.
 	Job Snapshot
-	// Gen is the log ring buffer's generation as of this event, for an Output
-	// event. A pane whose last rendered generation still matches has nothing
-	// to redraw.
-	Gen uint64
-	// Output is true for a log-only event, which the UI coalesces: a running
-	// job produces many of these and the log pane redraws on a tick, not on
-	// each line.
-	Output bool
 	// Pause is true for a pause or resume, which is not a lifecycle change:
 	// the job is Running before and after, and the UI only has to repaint.
 	// The flag is what keeps it out of the run history and out of the
@@ -500,7 +486,7 @@ type Runner struct {
 	// it and outlive Close, which is exactly who this guards against.
 	emitMu sync.RWMutex
 	// gen moves on every state transition a Snapshot would show — each
-	// non-output event, a lane change, a restore — so a caller that polls can
+	// event, a lane change, a restore — so a caller that polls can
 	// skip taking a Snapshot when it has not moved. See Gen.
 	gen atomic.Uint64
 }
@@ -1254,41 +1240,24 @@ func (r *Runner) kick() {
 	}
 }
 
-// emit delivers an event. Whether it may be dropped depends on what it says.
+// emit delivers an event. Every event is a status change, and a status
+// change is not droppable: in the GUI a lost one leaves a row stuck at
+// "running" until the next full redraw, and in ggraphify-job, whose entire
+// body is a range over this channel waiting for Status.Done(), it is a hang —
+// the terminal event never arrives and nothing else ever closes the channel.
 //
-// A log-only event is droppable and always was: it means "there is more" and
-// the next tick re-reads the ring buffer, so a full channel costs nothing but
-// a few milliseconds of latency. There are thousands of them.
-//
-// A STATUS CHANGE is not droppable, and treating it as if it were is how a
-// burst of output from several parallel jobs came to fill the 256-slot buffer
-// just in time for the completion event behind it to be thrown away. In the
-// GUI that leaves a row stuck at "running" until the next full redraw. In
-// ggraphify-job, whose entire body is a range over this channel waiting for
-// Status.Done(), it is a hang: the terminal event never arrives and nothing
-// else ever closes the channel.
-//
-// So transitions send blocking. The only thing that can be waiting on the
-// other side is a consumer that will drain, and a runner that blocks briefly
-// on a slow UI is strictly better than one that silently loses the one event
-// a caller cannot reconstruct.
+// So events send blocking. The only thing that can be waiting on the other
+// side is a consumer that will drain, and a runner that blocks briefly on a
+// slow UI is strictly better than one that silently loses the one event a
+// caller cannot reconstruct.
 func (r *Runner) emit(ev Event) {
 	// Read-locked, so any number of jobs emit concurrently as before and only
 	// Close is exclusive. The check has to happen inside the lock: outside it
 	// it is a stale answer by the time the send runs.
-	if !ev.Output {
-		r.gen.Add(1)
-	}
+	r.gen.Add(1)
 	r.emitMu.RLock()
 	defer r.emitMu.RUnlock()
 	if r.closed.Load() {
-		return
-	}
-	if ev.Output {
-		select {
-		case r.events <- ev:
-		default:
-		}
 		return
 	}
 	// Blocking, but never forever: quit is closed at the top of Close, so a
@@ -1446,7 +1415,9 @@ func (r *Runner) run(j *Job, ctx context.Context, cancel context.CancelFunc) {
 	cmd := exec.Command(j.Argv[0], j.Argv[1:]...)
 	cmd.Dir = j.Dir
 	cmd.Env = j.Env.Compose(os.Environ())
-	cmd.Stdout = logWriter{buf: j.Log, r: r, job: j}
+	// Straight into the ring buffer, with no event per write: the panes
+	// render from the buffer on their own tick when Log.Gen() has moved.
+	cmd.Stdout = j.Log
 	cmd.Stderr = cmd.Stdout
 	// stdin is /dev/null rather than inherited: a graphify that decides to
 	// prompt must fail fast instead of hanging forever on a terminal the GUI
@@ -1699,31 +1670,6 @@ func snapshot(j *Job) Snapshot {
 	}
 	s.Err = j.errString()
 	return s
-}
-
-// logWriter funnels a subprocess's output into the ring buffer and nudges the
-// UI. The nudge is a single coalescing event: the pane renders from the buffer
-// on its own tick, so one event per write is enough and a dropped one costs
-// nothing.
-type logWriter struct {
-	buf *ringbuf.Buf
-	r   *Runner
-	job *Job
-}
-
-// Write is on the hot path of every running job — once per pipe read — so it
-// touches no shared state but the ring buffer's own mutex.
-//
-// It used to take the runner's global lock to build a full Snapshot, which put
-// every parallel job's output in contention with dispatch, cancellation and
-// completion in order to produce a struct copy the UI read two fields of. The
-// event says "job N is at generation G"; the panes render from the buffer on
-// their tick, and a tick that finds the generation unmoved skips the render
-// entirely.
-func (w logWriter) Write(p []byte) (int, error) {
-	n, err := w.buf.Write(p)
-	w.r.emit(Event{ID: w.job.ID, Gen: w.buf.Gen(), Output: true})
-	return n, err
 }
 
 // notesFor is the per-job preamble: facts a reader of the log needs that the

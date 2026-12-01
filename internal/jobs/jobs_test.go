@@ -1134,9 +1134,11 @@ func readStamp(t *testing.T, path string) time.Time {
 }
 
 // A status change is the one event a consumer cannot reconstruct, so it must
-// not be droppable. Output events fill the 256-slot buffer routinely — a
-// chatty graphify under several parallel jobs does it in a second — and the
-// completion event arriving behind them used to be thrown on the floor.
+// not be droppable. Output events used to fill the 256-slot buffer routinely
+// — a chatty graphify under several parallel jobs did it in a second — and the
+// completion event arriving behind them was thrown on the floor. Output is no
+// longer an event (W31), and this still pins that a chatty job nobody drains
+// delivers its terminal event.
 //
 // For the GUI that is a row stuck at "running". For ggraphify-job, whose whole
 // body is a range over this channel waiting for Status.Done(), it is a hang.
@@ -1182,16 +1184,12 @@ func TestTerminalEventSurvivesAFullEventChannel(t *testing.T) {
 	}
 }
 
-// An output event is an ID and a generation, and nothing else. It used to be a
-// full Snapshot built under the runner's global lock — the same lock that
-// serializes dispatch, Cancel and completion — once per pipe read from every
-// parallel job, to produce a struct copy the UI read two fields of.
-//
-// The ID lives on the event itself rather than on the snapshot precisely
-// because there is no snapshot: a consumer filtering on ev.Job.ID would
-// silently discard the entire log stream.
-func TestOutputEventsCarryOnlyTheIDAndGeneration(t *testing.T) {
-	fakeGraphify(t, `echo one; echo two; echo three`)
+// Round-3 W31: log output is not an event. Every pipe read used to emit one
+// (a Gen() lock, an emitMu RLock, a send and a consumer wake-up) that every
+// consumer then discarded; the panes poll Log.Gen() instead. A chatty job's
+// events are its transitions and nothing else, each carrying its snapshot.
+func TestOutputIsNotAnEvent(t *testing.T) {
+	fakeGraphify(t, `i=0; while [ $i -lt 600 ]; do echo "line $i"; i=$((i+1)); done`)
 
 	r := New(Options{})
 	defer r.Close()
@@ -1201,7 +1199,7 @@ func TestOutputEventsCarryOnlyTheIDAndGeneration(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	seen := 0
+	events, bare := 0, 0
 	deadline := time.After(20 * time.Second)
 	for done := false; !done; {
 		select {
@@ -1212,27 +1210,20 @@ func TestOutputEventsCarryOnlyTheIDAndGeneration(t *testing.T) {
 			if ev.ID != job.ID {
 				continue
 			}
-			if ev.Output {
-				seen++
-				if ev.Gen == 0 {
-					t.Error("output event carries no ring-buffer generation")
-				}
-				if ev.Job.Kind != "" || ev.Job.Repo != "" || ev.Job.Log != nil {
-					t.Errorf("output event carries a snapshot: %+v", ev.Job)
-				}
-				continue
-			}
-			// Transitions still carry the whole thing, and their ID agrees.
+			events++
 			if ev.Job.ID != ev.ID {
-				t.Errorf("transition ID mismatch: ev.ID=%d snapshot=%d", ev.ID, ev.Job.ID)
+				bare++
 			}
 			done = ev.Job.Status.Done()
 		case <-deadline:
 			t.Fatal("the job never finished")
 		}
 	}
-	if seen == 0 {
-		t.Fatal("no output events arrived at all")
+	if events > 5 || bare > 0 {
+		t.Fatalf("a 600-line job emitted %d events, %d without a snapshot; output must not be one", events, bare)
+	}
+	if !strings.Contains(job.Log.String(), "line 599") {
+		t.Fatal("the output did not reach the log")
 	}
 }
 

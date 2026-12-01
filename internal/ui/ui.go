@@ -1173,12 +1173,6 @@ func (a *App) probeVersion() {
 // pumpJobs forwards runner events onto the main thread.
 func (a *App) pumpJobs() {
 	for ev := range a.runner.Events() {
-		if ev.Output {
-			// onJobEvent drops output events unread; posting one IdleAdd
-			// (closure + registry entry + C GSource) per log write only to
-			// discard it was thousands of allocations a second in a sweep.
-			continue
-		}
 		ev := ev
 		idle(func() { a.onJobEvent(ev) })
 	}
@@ -1186,7 +1180,6 @@ func (a *App) pumpJobs() {
 
 // onJobEvent folds one job transition into the board. Main thread.
 func (a *App) onJobEvent(ev jobs.Event) {
-	// pumpJobs drops Output events before they reach here.
 	s := ev.Job
 	if s.Repo != "" {
 		a.mu.Lock()

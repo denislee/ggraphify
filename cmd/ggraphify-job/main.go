@@ -284,8 +284,6 @@ func run() int {
 	// from inside the switch keeps that single path obvious.
 	code := 1
 	for ev := range r.Events() {
-		// ev.ID, not ev.Job.ID: an output event carries no snapshot, so
-		// filtering on the snapshot's ID would discard the whole log stream.
 		if ev.ID != job.ID {
 			continue
 		}
