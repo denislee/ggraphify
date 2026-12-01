@@ -80,7 +80,6 @@ type Params struct {
 	LocalLanes     int
 	Deep           bool
 	Force          bool
-	NoLabel        bool
 	CodeOnly       bool
 	TokenBudget    int
 	MaxConcurrency int
@@ -265,9 +264,7 @@ func Argv(kind string, p Params) []string {
 		// dispatches LLM calls to name the communities, which is the same
 		// spend as `label` — so the UI offers the two shapes as two actions
 		// and the cost of each is decided here, not in a dialog.
-		if p.NoLabel {
-			add("--no-label")
-		}
+		add("--no-label")
 		flag("--backend", p.Backend)
 		flag("--model", p.Model)
 		num("--max-concurrency", p.MaxConcurrency)

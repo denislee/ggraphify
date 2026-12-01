@@ -32,7 +32,6 @@ type Step struct {
 	// ordinary ones. The UI applies them to gfy.Params; keeping them as data
 	// rather than a closure is what lets the golden argv test assert on a plan.
 	Force       bool
-	NoLabel     bool
 	MissingOnly bool
 }
 
@@ -42,7 +41,6 @@ func (s Step) Cost() gfy.Cost { return gfy.CostOf(s.Kind) }
 // Apply writes the step's overrides onto a params struct.
 func (s Step) Apply(p *gfy.Params) {
 	p.Force = p.Force || s.Force
-	p.NoLabel = p.NoLabel || s.NoLabel
 	p.MissingOnly = p.MissingOnly || s.MissingOnly
 }
 
@@ -173,9 +171,8 @@ func For(g graphstate.Graph, allowMetered bool) Plan {
 		// until this runs. --no-label is what keeps it free; naming is the
 		// next step and is priced separately on purpose.
 		p.Steps = append(p.Steps, Step{
-			Kind:    "cluster-only",
-			Why:     "detect communities and write GRAPH_REPORT.md — free",
-			NoLabel: true,
+			Kind: "cluster-only",
+			Why:  "detect communities and write GRAPH_REPORT.md — free",
 		})
 	}
 

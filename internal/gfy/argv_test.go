@@ -64,7 +64,7 @@ func TestArgvGolden(t *testing.T) {
 			// costs exactly what `label` costs.
 			name: "cluster-only keeps placeholders",
 			kind: "cluster-only",
-			p:    Params{Repo: repo, NoLabel: true},
+			p:    Params{Repo: repo},
 			want: "/fake/graphify cluster-only " + repo + " --no-label",
 		},
 		{

@@ -525,7 +525,7 @@ func (a *App) actExtract() { a.run("extract", a.batch(), nil) }
 // keeps it free. Naming is the `label` action, and the two are kept apart on
 // purpose: `cluster-only` with naming on costs exactly what `label` costs.
 func (a *App) actCluster() {
-	a.run("cluster-only", a.batch(), func(p *gfy.Params) { p.NoLabel = true })
+	a.run("cluster-only", a.batch(), nil)
 }
 
 func (a *App) actLabel() {
