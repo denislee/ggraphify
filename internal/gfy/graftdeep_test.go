@@ -1,7 +1,12 @@
 package gfy
 
 import (
+	"net/http"
+	"net/http/httptest"
+	"os"
+	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 )
 
@@ -221,5 +226,44 @@ func TestGraftDeepEnvLeavesAMeteredBudgetAlone(t *testing.T) {
 	}
 	if e[GraftKeyVar] != "sk-test" {
 		t.Errorf("key = %q, want the backend's own", e[GraftKeyVar])
+	}
+}
+
+// Round-3 W29: resolving a deep run's params and env against a shared
+// OpenCode proxy probes it not at all — so ggraphify-job -n binds and dials
+// nothing — and only SubmitCmd's GraftTargetFor asks it, once.
+func TestGraftDeepParamsAndEnvDoNotProbeTheProxy(t *testing.T) {
+	isolateHome(t)
+	resetProxy(t)
+	t.Setenv(OpenCodeKeyVar, "sk-test")
+	graft := filepath.Join(t.TempDir(), "graft")
+	if err := os.WriteFile(graft, []byte("#!/bin/sh\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(GraftBinVar, graft)
+	var probes atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == openCodeProbePath {
+			probes.Add(1)
+			_, _ = w.Write([]byte(openCodeProbeBody + " plans=go,zen,ollama"))
+			return
+		}
+		http.NotFound(w, r)
+	}))
+	t.Cleanup(srv.Close)
+	t.Setenv(OpenCodePortVar, strings.TrimPrefix(srv.URL, "http://127.0.0.1:"))
+
+	p := Params{Repo: "/tmp/repo", Backend: OpenCodeBackend, Model: "glm-5.3-flash"}
+	if ok, why := GraftDeepParams(&p); !ok {
+		t.Fatalf("GraftDeepParams: %s", why)
+	}
+	if Argv(GraftDeepKind, p) == nil {
+		t.Fatal("no argv")
+	}
+	if e := GraftDeepEnv(Env{}, GraftDeepKind, p.Backend); e[GraftKeyVar] != "sk-test" {
+		t.Fatalf("GraftDeepEnv = %v, want the plan's key", e)
+	}
+	if got := probes.Load(); got != 0 {
+		t.Fatalf("params, argv and env probed the shared proxy %d times, want 0", got)
 	}
 }

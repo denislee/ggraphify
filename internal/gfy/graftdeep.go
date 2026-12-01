@@ -35,8 +35,8 @@ const (
 	// because three packages test for it.
 	GraftDeepKind = "graft-deep"
 
-	// GraftKeyVar and friends are graft's own environment variables, the
-	// flags' equivalents. Only the key travels this way: a provider, a base
+	// GraftKeyVar is graft's own environment variable for the key, the
+	// flag's equivalent. Only the key travels this way: a provider, a base
 	// URL and a model belong in the argv the confirm dialog prints, and a
 	// credential — even a placeholder one — does not.
 	GraftKeyVar = "GRAFT_API_KEY"
@@ -206,11 +206,15 @@ func LocalRun(backend, model string) (b, m string, ok bool, why string) {
 // what. Every failure comes back as a sentence with the fix in it, because a
 // fan-out of forty jobs that all die on the same missing model is a worse way
 // to learn any of them.
+//
+// It does not start or probe the OpenCode proxy: a dry run (ggraphify-job -n)
+// and the board's per-row params must bind nothing. SubmitCmd brings the proxy
+// up, and refuses there if its port is held by a stranger.
 func GraftDeepReady(backend, model string) (b, m string, ok bool, why string) {
 	if ok, why := GraftReady(); !ok {
 		return "", "", false, why
 	}
-	t, why := GraftTargetFor(backend)
+	t, why := graftTarget(backend, false)
 	if why != "" {
 		return "", "", false, why
 	}
@@ -319,7 +323,10 @@ func GraftDeepEnv(e Env, kind, backend string) Env {
 	if kind != GraftDeepKind {
 		return e
 	}
-	t, why := GraftTargetFor(backend)
+	// start=false: only the key variable and Local are read here, and
+	// SubmitCmd has already brought the proxy up (or found a shared one)
+	// through GraftTargetFor. Starting it again would re-probe a shared proxy.
+	t, why := graftTarget(backend, false)
 	if why != "" {
 		return e
 	}

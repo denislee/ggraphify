@@ -657,11 +657,16 @@ func (r *Runner) SubmitCmd(kind, repo, label string, p gfy.Params, env gfy.Env) 
 		applog.Warnf("submit %s %s refused by the preflight: %v", kind, repo, err)
 		return nil, errors.New("jobs: " + err.Error())
 	}
-	if path, wrote, err := gfy.EnsureOpenCodeProvider(p.Backend, env, p.Model); err != nil {
-		return nil, errors.New("jobs: cannot register the " + p.Backend +
-			" provider in " + path + ": " + err.Error())
-	} else if wrote {
-		applog.Infof("registered the %s provider in %s (model %s)", p.Backend, path, p.Model)
+	// graft-deep is pointed at the proxy by its own argv and never reads
+	// graphify's providers.json; GraftTargetFor above already brought the
+	// proxy up, and registering would only probe a shared one again.
+	if kind != gfy.GraftDeepKind {
+		if path, wrote, err := gfy.EnsureOpenCodeProvider(p.Backend, env, p.Model); err != nil {
+			return nil, errors.New("jobs: cannot register the " + p.Backend +
+				" provider in " + path + ": " + err.Error())
+		} else if wrote {
+			applog.Infof("registered the %s provider in %s (model %s)", p.Backend, path, p.Model)
+		}
 	}
 	dir := p.Repo
 	if dir == "" {
