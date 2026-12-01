@@ -16,11 +16,11 @@ package autofix
 
 import (
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
 
-	"github.com/dns/ggraphify/internal/gfy"
 	"github.com/dns/ggraphify/internal/globalgraph"
 	"github.com/dns/ggraphify/internal/graftstate"
 	"github.com/dns/ggraphify/internal/graphstate"
@@ -681,7 +681,7 @@ func meteredCapped(n int) string {
 	if n == 1 {
 		word = " billed run"
 	}
-	return "metered cap reached — " + gfy.Itoa(n) + word +
+	return "metered cap reached — " + strconv.Itoa(n) + word +
 		" in the last 24h; the LLM steps wait for the window to roll"
 }
 
@@ -768,7 +768,7 @@ func stuckWhy(sig string, attempts int) string {
 	if attempts == 1 {
 		word = " attempt"
 	}
-	return sig + " survived " + gfy.Itoa(attempts) + word
+	return sig + " survived " + strconv.Itoa(attempts) + word
 }
 
 // backoff grows the wait with each failed attempt, so a repository that cannot

@@ -3,6 +3,7 @@ package ui
 import (
 	"context"
 	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -161,14 +162,14 @@ func (a *App) settingsOpenCode() *adw.PreferencesGroup {
 		case total == 0:
 			return "No models to check yet — refresh " + plan.Name + "'s list first."
 		case sweeping:
-			return "Asking the gateway about each model, " + gfy.Itoa(asked) + " of " +
-				gfy.Itoa(total) + " answered so far. Eight tokens per model."
+			return "Asking the gateway about each model, " + strconv.Itoa(asked) + " of " +
+				strconv.Itoa(total) + " answered so far. Eight tokens per model."
 		case asked == 0:
 			return "The gateway lists these models; whether it will ANSWER for this account " +
 				"and region is a different question, and only a request can settle it. " +
 				"Checking costs eight tokens per model."
 		default:
-			return gfy.Itoa(live) + " of " + gfy.Itoa(asked) + " checked models answered. " +
+			return strconv.Itoa(live) + " of " + strconv.Itoa(asked) + " checked models answered. " +
 				"A faded entry was refused by the gateway itself — it stays selectable, " +
 				"because that verdict is about this account rather than about the model."
 		}

@@ -81,7 +81,7 @@ const (
 // generic SDK name.
 var AppVersion = "dev"
 
-// proxyStart serialises StartOpenCodeProxy's check-then-bind. Without it two
+// proxyStart serialises startOpenCodeProxy's check-then-bind. Without it two
 // submits racing past an empty root would each bind (or share) a proxy of
 // their own, and providers.json would carry whichever wrote last.
 var proxyStart sync.Mutex
@@ -131,13 +131,13 @@ func noteProxyRequest() {
 	proxyState.Unlock()
 }
 
-// OpenCodeSession is the conversation id every proxied request carries.
+// openCodeSession is the conversation id every proxied request carries.
 //
 // One per process: a sweep of many repositories from one board is one session
 // for the gateway's routing and prompt caching, which is the granularity the
 // plan's documentation describes. Finer than that is not available to a proxy
 // — graphify's requests carry nothing that says which job they belong to.
-func OpenCodeSession() string {
+func openCodeSession() string {
 	proxyState.Lock()
 	defer proxyState.Unlock()
 	if proxyState.session == "" {
@@ -153,8 +153,8 @@ func OpenCodeSession() string {
 	return proxyState.session
 }
 
-// OpenCodeProxyPort is the port the proxy listens on.
-func OpenCodeProxyPort() int {
+// openCodeProxyPort is the port the proxy listens on.
+func openCodeProxyPort() int {
 	if v := strings.TrimSpace(os.Getenv(OpenCodePortVar)); v != "" {
 		if n, err := strconv.Atoi(v); err == nil && n <= 65535 && (n > 0 || (n == 0 && allowEphemeralProxyPort)) {
 			return n
@@ -163,11 +163,11 @@ func OpenCodeProxyPort() int {
 	return DefaultOpenCodePort
 }
 
-// OpenCodeProxyBase is the URL a plan's provider entry should carry, given
+// openCodeProxyBase is the URL a plan's provider entry should carry, given
 // the proxy's root. One port, one path per plan: the handler reads the path to
 // know which gateway to forward to, so the plans cannot be confused by
 // anything the client does or does not send.
-func OpenCodeProxyBase(root, backend string) string {
+func openCodeProxyBase(root, backend string) string {
 	return strings.TrimSuffix(root, "/") + OpenCodePlanFor(backend).ProxyPath
 }
 
@@ -180,10 +180,10 @@ func openCodeProxyRoot() string {
 	if root != "" {
 		return root
 	}
-	return "http://127.0.0.1:" + Itoa(OpenCodeProxyPort())
+	return "http://127.0.0.1:" + strconv.Itoa(openCodeProxyPort())
 }
 
-// StartOpenCodeProxy brings the proxy up if it is not already, and returns the
+// startOpenCodeProxy brings the proxy up if it is not already, and returns the
 // base URL a provider entry for this plan should carry. It is idempotent: the
 // second call in a process returns the first call's answer, and a port already
 // held by another ggraphify's proxy is shared rather than fought over.
@@ -191,7 +191,7 @@ func openCodeProxyRoot() string {
 // A shared proxy is asked again on every call: the board that owns it may
 // have quit (its port is then free and this process binds it), or it may be
 // an older build that does not serve this plan's path (refused, by name).
-func StartOpenCodeProxy(backend string) (string, error) {
+func startOpenCodeProxy(backend string) (string, error) {
 	plan := OpenCodePlanFor(backend)
 	proxyStart.Lock()
 	defer proxyStart.Unlock()
@@ -200,7 +200,7 @@ func StartOpenCodeProxy(backend string) (string, error) {
 	root, owned := proxyState.root, proxyState.owned
 	proxyState.Unlock()
 	if root != "" && owned {
-		return OpenCodeProxyBase(root, plan.Backend), nil
+		return openCodeProxyBase(root, plan.Backend), nil
 	}
 	if root != "" {
 		addr := strings.TrimPrefix(root, "http://")
@@ -208,7 +208,7 @@ func StartOpenCodeProxy(backend string) (string, error) {
 			if err := sharedProxyServes(addr, plans, plan); err != nil {
 				return "", err
 			}
-			return OpenCodeProxyBase(root, plan.Backend), nil
+			return openCodeProxyBase(root, plan.Backend), nil
 		}
 		applog.Warnf("opencode proxy: the shared one at %s no longer answers — binding the port here", root)
 		proxyState.Lock()
@@ -216,8 +216,8 @@ func StartOpenCodeProxy(backend string) (string, error) {
 		proxyState.Unlock()
 	}
 
-	port := OpenCodeProxyPort()
-	addr := "127.0.0.1:" + Itoa(port)
+	port := openCodeProxyPort()
+	addr := "127.0.0.1:" + strconv.Itoa(port)
 	ln, err := net.Listen("tcp", addr)
 	if err != nil {
 		// Something has the port. If it is another ggraphify, that is not a
@@ -229,11 +229,11 @@ func StartOpenCodeProxy(backend string) (string, error) {
 			}
 			proxyState.Lock()
 			proxyState.root = root
-			proxyState.base = OpenCodeProxyBase(root, OpenCodeBackend)
+			proxyState.base = openCodeProxyBase(root, OpenCodeBackend)
 			proxyState.owned = false
 			proxyState.Unlock()
 			applog.Infof("opencode proxy: sharing the one another ggraphify serves at %s (plans=%s)", root, plans)
-			return OpenCodeProxyBase(root, plan.Backend), nil
+			return openCodeProxyBase(root, plan.Backend), nil
 		}
 		applog.Errorf("opencode proxy: cannot bind %s and the listener there is not ggraphify's: %v", addr, err)
 		return "", errors.New("the OpenCode Go proxy cannot bind " + addr + " (" + err.Error() +
@@ -242,7 +242,7 @@ func StartOpenCodeProxy(backend string) (string, error) {
 	}
 
 	actual := ln.Addr().(*net.TCPAddr).Port
-	root = "http://127.0.0.1:" + Itoa(actual)
+	root = "http://127.0.0.1:" + strconv.Itoa(actual)
 
 	srv := &http.Server{
 		Handler: openCodeProxyHandler(),
@@ -260,13 +260,13 @@ func StartOpenCodeProxy(backend string) (string, error) {
 
 	proxyState.Lock()
 	proxyState.root = root
-	proxyState.base = OpenCodeProxyBase(root, OpenCodeBackend)
+	proxyState.base = openCodeProxyBase(root, OpenCodeBackend)
 	proxyState.owned = true
 	proxyState.Unlock()
 	applog.Infof("opencode proxy: listening on %s → %s (go), %s (zen), %s (ollama)", root,
 		OpenCodeUpstream(OpenCodeBackend), OpenCodeUpstream(OpenCodeZenBackend),
 		OpenCodeUpstream(OllamaCloudBackend))
-	return OpenCodeProxyBase(root, plan.Backend), nil
+	return openCodeProxyBase(root, plan.Backend), nil
 }
 
 // openCodeRoute maps a request path to the plan it belongs to and the part of
@@ -418,7 +418,7 @@ func openCodeProxyHandler() http.Handler {
 		// hook should win over this. Ollama Cloud asks for neither, so neither
 		// is added on its path.
 		if plan.SessionHeader && req.Header.Get("x-opencode-session") == "" {
-			req.Header.Set("x-opencode-session", OpenCodeSession())
+			req.Header.Set("x-opencode-session", openCodeSession())
 		}
 		req.Header.Set("User-Agent", "ggraphify/"+AppVersion)
 

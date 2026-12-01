@@ -206,7 +206,7 @@ func Global(kind string) bool { return kind == "global-add" || kind == "global-r
 func Argv(kind string, p Params) []string {
 	var bin string
 	if Graft(kind) {
-		bin = GraftBin()
+		bin = graftBin()
 	} else {
 		bin = Bin()
 	}
@@ -401,7 +401,7 @@ func Argv(kind string, p Params) []string {
 		// this one: graft's installer resolves its user-level targets from the
 		// home directory and reads the variable only inside the hooks it
 		// writes. The settings group says so rather than the argv pretending
-		// otherwise — see GraftInitDir and GraftSetup.InitWrites.
+		// otherwise — see graftInitDir and GraftSetup.InitWrites.
 		add("--no-build", "--no-agents", "--yes")
 
 	case "graft-build":

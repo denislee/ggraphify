@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -923,9 +924,9 @@ func historyLine(h store.HistoryEntry) string {
 
 func shortDurSeconds(sec float64) string {
 	if sec < 60 {
-		return gfy.Itoa(int(sec)) + "s"
+		return strconv.Itoa(int(sec)) + "s"
 	}
-	return gfy.Itoa(int(sec)/60) + "m" + gfy.Itoa(int(sec)%60) + "s"
+	return strconv.Itoa(int(sec)/60) + "m" + strconv.Itoa(int(sec)%60) + "s"
 }
 
 func jobHeadline(s *jobs.Snapshot) string {
@@ -952,7 +953,7 @@ func jobHeadline(s *jobs.Snapshot) string {
 	}
 	if s.Status.Done() && s.Exit != 0 {
 		b.WriteString("  exit ")
-		b.WriteString(gfy.Itoa(s.Exit))
+		b.WriteString(strconv.Itoa(s.Exit))
 	}
 	return b.String()
 }

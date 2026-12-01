@@ -6,6 +6,7 @@ import (
 	"math"
 	"os"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -340,7 +341,7 @@ func (a *App) settingsJobs() *adw.PreferencesPage {
 	localRow.SetSubtitleLines(0)
 	localSubtitle := func(n int) string {
 		s := "Jobs run at once against a model on this machine. Free — the limit here is " +
-			"cores and memory, not money. Default " + gfy.Itoa(jobs.DefaultLocalLanes) +
+			"cores and memory, not money. Default " + strconv.Itoa(jobs.DefaultLocalLanes) +
 			": a graphify run alternates between a CPU-bound AST pass that leaves the model " +
 			"idle and a semantic pass that is nothing but requests to it, and a second job " +
 			"fills the first job's idle stretches."
@@ -1145,7 +1146,7 @@ func (a *App) settingsAutoFix() *adw.PreferencesGroup {
 	maxRow.SetTitle("Repositories at once")
 	maxRow.SetSubtitleLines(0)
 	maxRow.SetSubtitle("How many repairs the loop keeps in flight. Default " +
-		gfy.Itoa(autofix.DefaultMax) + ". The lanes above are the real limit on what runs at " +
+		strconv.Itoa(autofix.DefaultMax) + ". The lanes above are the real limit on what runs at " +
 		"the same time; this one stops a large board from queueing a chain per checkout the " +
 		"moment it starts.")
 	g.Add(maxRow)
@@ -1157,7 +1158,7 @@ func (a *App) settingsAutoFix() *adw.PreferencesGroup {
 	coolRow.SetSubtitleLines(0)
 	coolRow.SetSubtitle("The least time before the same repository is attempted again, doubled " +
 		"and tripled as attempts fail. Default " +
-		gfy.Itoa(int(autofix.DefaultCooldown/time.Minute)) + " minutes.")
+		strconv.Itoa(int(autofix.DefaultCooldown/time.Minute)) + " minutes.")
 	g.Add(coolRow)
 	dependents = append(dependents, coolRow)
 
@@ -1167,7 +1168,7 @@ func (a *App) settingsAutoFix() *adw.PreferencesGroup {
 	triesRow.SetSubtitleLines(0)
 	triesRow.SetSubtitle("How many times the same set of defects may be attacked before the " +
 		"repository is left alone and said so in the log. Default " +
-		gfy.Itoa(autofix.DefaultAttempts) + ". A repository whose defects CHANGE gets a fresh " +
+		strconv.Itoa(autofix.DefaultAttempts) + ". A repository whose defects CHANGE gets a fresh " +
 		"count, so a multi-stage repair is never mistaken for a loop.")
 	g.Add(triesRow)
 	dependents = append(dependents, triesRow)

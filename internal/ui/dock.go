@@ -3,6 +3,7 @@ package ui
 import (
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -317,7 +318,7 @@ func (d *dockPane) dockEntries() []dockEntry {
 func queuedGroup(queued []jobs.Snapshot) (dockEntry, []jobs.Snapshot) {
 	h := dockEntry{header: "Queued", count: len(queued)}
 	if n := len(queued) - dockMaxQueuedRows; n > 0 {
-		h.note = "+" + gfy.Itoa(n) + " more queued — J lists them all"
+		h.note = "+" + strconv.Itoa(n) + " more queued — J lists them all"
 		queued = queued[:dockMaxQueuedRows]
 	}
 	return h, queued
@@ -424,13 +425,13 @@ func outcomeNote(done []jobs.Snapshot) string {
 	}
 	var parts []string
 	if ok > 0 {
-		parts = append(parts, gfy.Itoa(ok)+" ok")
+		parts = append(parts, strconv.Itoa(ok)+" ok")
 	}
 	if failed > 0 {
-		parts = append(parts, gfy.Itoa(failed)+" failed")
+		parts = append(parts, strconv.Itoa(failed)+" failed")
 	}
 	if cancelled > 0 {
-		parts = append(parts, gfy.Itoa(cancelled)+" cancelled")
+		parts = append(parts, strconv.Itoa(cancelled)+" cancelled")
 	}
 	return strings.Join(parts, " · ")
 }
@@ -529,7 +530,7 @@ func (d *dockPane) setJobsSummary(entries []dockEntry) {
 		}
 	}
 
-	parts := []string{gfy.Itoa(running) + " running", gfy.Itoa(queued) + " queued"}
+	parts := []string{strconv.Itoa(running) + " running", strconv.Itoa(queued) + " queued"}
 	if d.showDone && finished != "" {
 		parts = append(parts, finished)
 	}
@@ -542,7 +543,7 @@ func (d *dockPane) setJobsSummary(entries []dockEntry) {
 	if d.pageJobs != nil {
 		title := "Jobs"
 		if n := running + queued; n > 0 {
-			title = "Jobs · " + gfy.Itoa(n)
+			title = "Jobs · " + strconv.Itoa(n)
 		}
 		d.pageJobs.SetTitle(title)
 	}
@@ -558,7 +559,7 @@ func (d *dockPane) headerRow(e dockEntry) *gtk.ListBoxRow {
 	box.SetMarginTop(6)
 	box.SetMarginBottom(2)
 
-	name := gtk.NewLabel(strings.ToUpper(e.header) + "  " + gfy.Itoa(e.count))
+	name := gtk.NewLabel(strings.ToUpper(e.header) + "  " + strconv.Itoa(e.count))
 	name.SetXAlign(0)
 	name.AddCSSClass("dockhead")
 	if e.count == 0 {
@@ -722,7 +723,7 @@ func dockStatus(e dockEntry) (text, class string) {
 	case jobs.Queued:
 		t := "queued"
 		if e.pos > 0 {
-			t += " #" + gfy.Itoa(e.pos)
+			t += " #" + strconv.Itoa(e.pos)
 		}
 		if e.wait != "" {
 			t += " · " + e.wait
@@ -846,7 +847,7 @@ func dockKey(entries []dockEntry) string {
 		if e.isHeader() {
 			b.WriteString(e.header)
 			b.WriteByte('=')
-			b.WriteString(gfy.Itoa(e.count))
+			b.WriteString(strconv.Itoa(e.count))
 			b.WriteByte('/')
 			b.WriteString(e.note)
 			b.WriteByte('|')

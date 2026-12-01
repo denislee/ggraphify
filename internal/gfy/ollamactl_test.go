@@ -290,8 +290,8 @@ func TestAutoOllamaLeavesAHandStartedServerAlone(t *testing.T) {
 		t.Fatal(err)
 	}
 	PinOllama()
-	if !OllamaPinned() {
-		t.Fatal("OllamaPinned() is false after PinOllama()")
+	if !ollamaPinned() {
+		t.Fatal("ollamaPinned() is false after PinOllama()")
 	}
 
 	// A job comes and goes against it. The lease must not take the server
@@ -333,7 +333,7 @@ func TestStopClearsThePin(t *testing.T) {
 	if _, err := f.stop(); err != nil {
 		t.Fatal(err)
 	}
-	if OllamaPinned() {
+	if ollamaPinned() {
 		t.Fatal("the pin survived the server it belonged to")
 	}
 }

@@ -29,7 +29,7 @@ import (
 
 // LOCK ORDERING, for the two mutexes in this file: an AutoOllama's a.mu is
 // never held across anything that takes the package-global ollamaStart. Read
-// the global flags first (StartedOllama, OllamaPinned) and act on the values;
+// the global flags first (StartedOllama, ollamaPinned) and act on the values;
 // call out to StartOllama/StopOllama with a.mu dropped. Every site here obeys
 // that, so there is no cycle for a future caller to complete from the other
 // side.
@@ -98,9 +98,9 @@ func PinOllama() {
 	ollamaStart.pinned = true
 }
 
-// OllamaPinned reports whether the running server was started by hand, and so
+// ollamaPinned reports whether the running server was started by hand, and so
 // whether the lifecycle must leave it alone.
-func OllamaPinned() bool {
+func ollamaPinned() bool {
 	ollamaStart.Lock()
 	defer ollamaStart.Unlock()
 	return ollamaStart.pinned
@@ -387,7 +387,7 @@ func (a *AutoOllama) give(now bool) {
 	// Reading a moment early costs nothing: a server that becomes pinned
 	// between here and the decision below is caught by idleStop, which
 	// re-checks precisely for that.
-	ours, pinned := StartedOllama(), OllamaPinned()
+	ours, pinned := StartedOllama(), ollamaPinned()
 
 	a.mu.Lock()
 	if a.n > 0 {
@@ -436,7 +436,7 @@ func (a *AutoOllama) idleStop() {
 	// Re-checked here and not only in give(), because the Start button can be
 	// clicked during the grace period — which is precisely somebody saying
 	// they want this server to stay.
-	if OllamaPinned() {
+	if ollamaPinned() {
 		return
 	}
 	a.stopNow()
@@ -470,7 +470,7 @@ func (a *AutoOllama) Shutdown() {
 		return
 	}
 	// Read before a.mu, for the ordering invariant documented in give().
-	ours, pinned := StartedOllama(), OllamaPinned()
+	ours, pinned := StartedOllama(), ollamaPinned()
 
 	a.mu.Lock()
 	a.disarm()

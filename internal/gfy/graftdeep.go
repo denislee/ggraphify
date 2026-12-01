@@ -140,11 +140,11 @@ func graftTarget(backend string, start bool) (GraftTarget, string) {
 		var base string
 		if start {
 			var err error
-			if base, err = StartOpenCodeProxy(b); err != nil {
+			if base, err = startOpenCodeProxy(b); err != nil {
 				return GraftTarget{}, err.Error()
 			}
 		} else {
-			base = OpenCodeProxyBase(openCodeProxyRoot(), b)
+			base = openCodeProxyBase(openCodeProxyRoot(), b)
 		}
 		return GraftTarget{Backend: b, Provider: GraftOpenAIProvider, BaseURL: base,
 			KeyVar: plan.KeyVar}, ""
@@ -179,7 +179,7 @@ func graftTarget(backend string, start bool) (GraftTarget, string) {
 		OpenAIBackend + ", one of the two OpenCode plans, or " + OllamaCloudBackend + "."
 }
 
-// LocalRun resolves the backend and model an unattended local run should use,
+// localRun resolves the backend and model an unattended local run should use,
 // given whatever the board's settings say.
 //
 // It is the rule autoFixPolicy already applies, lifted out so the graft deep
@@ -188,7 +188,7 @@ func graftTarget(backend string, start bool) (GraftTarget, string) {
 // setting names a model the local server has never heard of, so the run asks
 // for the server's own default instead. It never starts a server and never
 // pulls a model — a machine with neither gets a refusal with the fix in it.
-func LocalRun(backend, model string) (b, m string, ok bool, why string) {
+func localRun(backend, model string) (b, m string, ok bool, why string) {
 	eff := EffectiveBackend(backend)
 	b, preferred := eff, model
 	if !IsLocalBackend(eff) {
@@ -219,11 +219,11 @@ func GraftDeepReady(backend, model string) (b, m string, ok bool, why string) {
 		return "", "", false, why
 	}
 	if t.Local {
-		// The local half keeps the answer LocalRun gives: the board's model
+		// The local half keeps the answer localRun gives: the board's model
 		// setting is a preference when the backend it was typed under is this
 		// one, and the server's own default otherwise — a claude model id is
 		// not a name ollama has ever heard.
-		return LocalRun(t.Backend, model)
+		return localRun(t.Backend, model)
 	}
 	m = strings.TrimSpace(model)
 	if m == "" {

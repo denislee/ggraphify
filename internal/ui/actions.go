@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -357,7 +358,7 @@ func (a *App) confirm(kind string, rows []board.Row, mutate func(*gfy.Params)) {
 	typed := len(rows) >= set.ConfirmBatchAt && len(rows) > 1
 	if typed {
 		entry = gtk.NewEntry()
-		entry.SetPlaceholderText("type " + gfy.Itoa(len(rows)) + " to confirm")
+		entry.SetPlaceholderText("type " + strconv.Itoa(len(rows)) + " to confirm")
 		extra.Append(entry)
 	}
 	dlg.SetExtraChild(extra)
@@ -386,7 +387,7 @@ func (a *App) confirm(kind string, rows []board.Row, mutate func(*gfy.Params)) {
 		for _, id := range gated {
 			dlg.SetResponseEnabled(id, false)
 		}
-		want := gfy.Itoa(len(rows))
+		want := strconv.Itoa(len(rows))
 		entry.ConnectChanged(func() {
 			ok := strings.TrimSpace(entry.Text()) == want
 			for _, id := range gated {
@@ -462,7 +463,7 @@ func (a *App) meteredNotice(sample gfy.Params) string {
 	if gfy.IsLocalBackend(backend) {
 		b.WriteString(gfy.LocalNotice(backend, sample.Model))
 		_, meteredLanes, _ := a.runner.Lanes()
-		b.WriteString("Metered lane concurrency: " + gfy.Itoa(meteredLanes) + "\n")
+		b.WriteString("Metered lane concurrency: " + strconv.Itoa(meteredLanes) + "\n")
 		if ok, why := gfy.LocalReady(backend, sample.Model); !ok {
 			b.WriteString("\n⚠ " + why + "\nEvery one of these runs is likely to fail.")
 		} else {
@@ -493,7 +494,7 @@ func (a *App) meteredNotice(sample gfy.Params) string {
 	}
 	b.WriteString("Backend: " + shown + "\nModel: " + model + "\n")
 	_, meteredLanes, _ := a.runner.Lanes()
-	b.WriteString("Metered lane concurrency: " + gfy.Itoa(meteredLanes) + "\n")
+	b.WriteString("Metered lane concurrency: " + strconv.Itoa(meteredLanes) + "\n")
 	ready, why := gfy.BackendReady(backend)
 	if gfy.IsOpenCodeBackend(backend) {
 		// BackendReady answers for a job with nothing chosen; here the model

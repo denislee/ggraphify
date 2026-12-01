@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -99,7 +100,7 @@ func (a *App) confirmSyncGraft(rows []board.Row, inStep int) {
 	body.WriteString("Target: " + a.graftTargetName() + "\n")
 	body.WriteString(plural(len(rows), "repository", "repositories") + " to sync")
 	if inStep > 0 {
-		body.WriteString(" (" + gfy.Itoa(inStep) + " already in step, skipped)")
+		body.WriteString(" (" + strconv.Itoa(inStep) + " already in step, skipped)")
 	}
 	body.WriteString("\n\n")
 	body.WriteString(graftPlanSummary(rows))
@@ -139,7 +140,7 @@ func (a *App) confirmSyncGraft(rows []board.Row, inStep int) {
 	typed := len(rows) > 1 && len(rows) >= set.ConfirmBatchAt
 	if typed {
 		entry = gtk.NewEntry()
-		entry.SetPlaceholderText("type " + gfy.Itoa(len(rows)) + " to confirm")
+		entry.SetPlaceholderText("type " + strconv.Itoa(len(rows)) + " to confirm")
 		extra.Append(entry)
 	}
 	dlg.SetExtraChild(extra)
@@ -152,7 +153,7 @@ func (a *App) confirmSyncGraft(rows []board.Row, inStep int) {
 
 	if typed {
 		dlg.SetResponseEnabled("sync", false)
-		want := gfy.Itoa(len(rows))
+		want := strconv.Itoa(len(rows))
 		entry.ConnectChanged(func() {
 			dlg.SetResponseEnabled("sync", strings.TrimSpace(entry.Text()) == want)
 		})
@@ -225,7 +226,7 @@ func (a *App) sweepGraftDeep(rows []board.Row, target, empty string) {
 	if len(todo) == 0 {
 		if queued > 0 {
 			a.toastf("nothing to queue in %s: %s already current, %s already queued or running",
-				target, gfy.Itoa(inStep), gfy.Itoa(queued))
+				target, strconv.Itoa(inStep), strconv.Itoa(queued))
 		} else {
 			a.toastf("graft's deep tier is already current on all %s in %s",
 				plural(inStep, "repo", "repos"), target)
@@ -249,10 +250,10 @@ func (a *App) confirmSyncGraftDeep(rows []board.Row, inStep, queued int, target,
 	body.WriteString(plural(len(rows), "repository", "repositories") + " to index deeply")
 	var parts []string
 	if inStep > 0 {
-		parts = append(parts, gfy.Itoa(inStep)+" already current")
+		parts = append(parts, strconv.Itoa(inStep)+" already current")
 	}
 	if queued > 0 {
-		parts = append(parts, gfy.Itoa(queued)+" already queued or running")
+		parts = append(parts, strconv.Itoa(queued)+" already queued or running")
 	}
 	if len(parts) > 0 {
 		body.WriteString(" (" + strings.Join(parts, ", ") + ", skipped)")
@@ -329,7 +330,7 @@ func (a *App) confirmSyncGraftDeep(rows []board.Row, inStep, queued int, target,
 	typed := len(rows) > 1 && len(rows) >= set.ConfirmBatchAt
 	if typed {
 		entry = gtk.NewEntry()
-		entry.SetPlaceholderText("type " + gfy.Itoa(len(rows)) + " to confirm")
+		entry.SetPlaceholderText("type " + strconv.Itoa(len(rows)) + " to confirm")
 		extra.Append(entry)
 	}
 	dlg.SetExtraChild(extra)
@@ -348,7 +349,7 @@ func (a *App) confirmSyncGraftDeep(rows []board.Row, inStep, queued int, target,
 
 	if typed {
 		dlg.SetResponseEnabled("sync", false)
-		want := gfy.Itoa(len(rows))
+		want := strconv.Itoa(len(rows))
 		entry.ConnectChanged(func() {
 			dlg.SetResponseEnabled("sync", strings.TrimSpace(entry.Text()) == want)
 		})

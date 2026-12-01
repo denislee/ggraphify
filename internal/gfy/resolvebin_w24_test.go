@@ -19,15 +19,15 @@ func TestResolveBinMemo(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv("PATH", first+string(os.PathListSeparator)+second)
-	if got := GraftBin(); got != bin {
-		t.Fatalf("GraftBin = %q, want %q", got, bin)
+	if got := graftBin(); got != bin {
+		t.Fatalf("graftBin = %q, want %q", got, bin)
 	}
 	// An earlier PATH entry appears: the memo still answers, unsearched.
 	moved := filepath.Join(first, "graft")
 	if err := os.WriteFile(moved, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := GraftBin(); got != bin {
+	if got := graftBin(); got != bin {
 		t.Fatalf("second call searched again: %q", got)
 	}
 	// The remembered one is uninstalled: the live one is found.
@@ -38,7 +38,7 @@ func TestResolveBinMemo(t *testing.T) {
 		t.Fatalf("GraftReprobe().Bin = %q after the memoised binary was removed, want %q", got, moved)
 	}
 	t.Setenv("PATH", t.TempDir())
-	if got := GraftBin(); got != "graft" {
+	if got := graftBin(); got != "graft" {
 		t.Fatalf("new PATH served the old answer: %q", got)
 	}
 	// A miss, then an install: seen without a restart.
@@ -46,7 +46,7 @@ func TestResolveBinMemo(t *testing.T) {
 	if err := os.WriteFile(other, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	if got := GraftBin(); got != other {
+	if got := graftBin(); got != other {
 		t.Fatalf("install after a miss not seen: %q", got)
 	}
 }

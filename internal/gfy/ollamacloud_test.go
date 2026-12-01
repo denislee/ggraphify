@@ -140,9 +140,9 @@ func TestTheProxyRoutesOllamaCloudWithoutTheSessionHeader(t *testing.T) {
 	defer gw.Close()
 	t.Setenv(OllamaCloudBaseURLVar, gw.URL+"/v1")
 
-	base, err := StartOpenCodeProxy(OllamaCloudBackend)
+	base, err := startOpenCodeProxy(OllamaCloudBackend)
 	if err != nil {
-		t.Fatalf("StartOpenCodeProxy(OllamaCloudBackend): %v", err)
+		t.Fatalf("startOpenCodeProxy(OllamaCloudBackend): %v", err)
 	}
 	if !strings.HasSuffix(base, "/ollama/v1") {
 		t.Fatalf("base = %q, want it to end with /ollama/v1", base)

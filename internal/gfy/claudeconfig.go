@@ -4,6 +4,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"strconv"
 	"strings"
 )
 
@@ -168,7 +169,7 @@ func InspectClaudeIn(v Version, sel string) ClaudeSetup {
 	//     a warning and not a failure — but on the machines where the file is
 	//     how it works, an account directory without one is exactly why an
 	//     extraction dies at the first request.
-	switch cred := ClaudeCredential(dir); {
+	switch cred := claudeCredential(dir); {
 	case cred != "":
 		s.add("Account", CheckOK, s.Account.Name+" — stored login at "+cred, false)
 	case s.Account.Missing:
@@ -228,7 +229,7 @@ func InspectClaudeIn(v Version, sel string) ClaudeSetup {
 				"No reference pages under "+filepath.Join(s.SkillDir, "references")+
 					" — the skill links to pages that are not there.", true)
 		} else {
-			s.add("Skill references", CheckOK, Itoa(refs)+" pages", false)
+			s.add("Skill references", CheckOK, strconv.Itoa(refs)+" pages", false)
 		}
 	}
 
@@ -344,9 +345,9 @@ func countMarkdown(dir string) int {
 // UI helpers and this is the only place it needs one.
 func count(n int, noun string) string {
 	if n == 1 {
-		return Itoa(n) + " " + noun
+		return strconv.Itoa(n) + " " + noun
 	}
-	return Itoa(n) + " " + noun + "s"
+	return strconv.Itoa(n) + " " + noun + "s"
 }
 
 // humanSize is a compact byte count for the skill file's row. internal/board
@@ -355,10 +356,10 @@ func count(n int, noun string) string {
 func humanSize(n int64) string {
 	switch {
 	case n >= 1<<20:
-		return Itoa(int(n>>20)) + " MB"
+		return strconv.Itoa(int(n>>20)) + " MB"
 	case n >= 1<<10:
-		return Itoa(int(n>>10)) + " kB"
+		return strconv.Itoa(int(n>>10)) + " kB"
 	default:
-		return Itoa(int(n)) + " B"
+		return strconv.Itoa(int(n)) + " B"
 	}
 }

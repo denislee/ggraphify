@@ -2,6 +2,7 @@ package gfy
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 	"testing"
 )
@@ -27,7 +28,7 @@ func TestArgvGraftDeepStartsNothing(t *testing.T) {
 		t.Fatal("no argv for a resolvable plan")
 	}
 	i := slices.Index(argv, "--base-url")
-	if i < 0 || !strings.HasPrefix(argv[i+1], "http://127.0.0.1:"+Itoa(OpenCodeProxyPort())) {
+	if i < 0 || !strings.HasPrefix(argv[i+1], "http://127.0.0.1:"+strconv.Itoa(openCodeProxyPort())) {
 		t.Fatalf("argv = %q", argv)
 	}
 	proxyState.Lock()

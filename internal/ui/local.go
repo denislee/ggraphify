@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -305,10 +306,10 @@ func (a *App) fillLocalLLM(ollama, compat gfy.LocalProbe, model string) {
 		// is the one property of a local server that decides whether an
 		// extraction produces a graph or produces prose.
 		if ollama.Ctx > 0 {
-			sub += " Serving " + ollama.CtxModel + " in a " + gfy.Itoa(ollama.Ctx) +
+			sub += " Serving " + ollama.CtxModel + " in a " + strconv.Itoa(ollama.Ctx) +
 				"-token context"
 			if ollama.CtxMax > 0 {
-				sub += " of a possible " + gfy.Itoa(ollama.CtxMax)
+				sub += " of a possible " + strconv.Itoa(ollama.CtxMax)
 			}
 			sub += "."
 		}
@@ -321,7 +322,7 @@ func (a *App) fillLocalLLM(ollama, compat gfy.LocalProbe, model string) {
 			sub += " Answering " + plural(ollama.Slots, "request", "requests") +
 				" at a time (" + ollama.SlotsWhy + ")"
 			if n := gfy.LocalConcurrency(gfy.OllamaBackend); n > 1 {
-				sub += ", so the board sends " + gfy.Itoa(n) + " chunks at once"
+				sub += ", so the board sends " + strconv.Itoa(n) + " chunks at once"
 			}
 			sub += "."
 		}
@@ -408,7 +409,7 @@ func (a *App) updateLocalIdleRow() {
 	set := a.opts.Store.Settings()
 	a.localIdleRow.SetSensitive(set.AutoOllama())
 	sub := "How long a server the board started stays up after the last job that " +
-		"used it finished. Default " + gfy.Itoa(int(store.DefaultOllamaIdleStop.Seconds())) +
+		"used it finished. Default " + strconv.Itoa(int(store.DefaultOllamaIdleStop.Seconds())) +
 		": a sweep is a run of short jobs with gaps between them, and every gap shorter " +
 		"than this costs nothing, where stopping too eagerly is paid twice — a cold start " +
 		"and the weights read from disk again."

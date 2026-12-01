@@ -15,7 +15,7 @@ import (
 	"time"
 )
 
-// isolateHome points ProvidersPath at a scratch directory and clears every
+// isolateHome points providersPath at a scratch directory and clears every
 // credential the backend resolution reads, so a test says what the machine
 // running it happens to have exported.
 func isolateHome(t *testing.T) string {
@@ -41,9 +41,9 @@ func isolateHome(t *testing.T) string {
 
 func readProviders(t *testing.T) map[string]map[string]any {
 	t.Helper()
-	b, err := os.ReadFile(ProvidersPath())
+	b, err := os.ReadFile(providersPath())
 	if err != nil {
-		t.Fatalf("reading %s: %v", ProvidersPath(), err)
+		t.Fatalf("reading %s: %v", providersPath(), err)
 	}
 	var all map[string]map[string]any
 	if err := json.Unmarshal(b, &all); err != nil {
@@ -143,16 +143,16 @@ func TestEnsureOpenCodeProviderKeepsOtherProvidersAndTheUsersOwnEdits(t *testing
 	// field is moved to the registered model, not just the name: they are all
 	// derived from it, so leaving one on the previous model's value is a file
 	// that genuinely does need rewriting and would not test what this asserts.
-	kimi, ok := OpenCodeModelByID(OpenCodeBackend, "kimi-k2.7-code")
+	kimi, ok := openCodeModelByID(OpenCodeBackend, "kimi-k2.7-code")
 	if !ok {
 		t.Fatal("kimi-k2.7-code is not in the catalogue")
 	}
 	all[OpenCodeBackend]["default_model"] = kimi.ID
 	all[OpenCodeBackend]["pricing"] = map[string]any{"input": kimi.Input, "output": kimi.Output}
-	all[OpenCodeBackend]["max_tokens"] = OpenCodeOutputBudget(kimi)
+	all[OpenCodeBackend]["max_tokens"] = openCodeOutputBudget(kimi)
 	all[OpenCodeBackend]["note"] = "hand-added"
 	edited, _ := json.Marshal(all)
-	if err := os.WriteFile(ProvidersPath(), edited, 0o600); err != nil {
+	if err := os.WriteFile(providersPath(), edited, 0o600); err != nil {
 		t.Fatal(err)
 	}
 	if _, wrote, err := EnsureOpenCodeProvider(OpenCodeBackend, nil, ""); err != nil || wrote {
@@ -172,7 +172,7 @@ func TestEnsureOpenCodeProviderKeepsOtherProvidersAndTheUsersOwnEdits(t *testing
 	if got, _ := cfg["default_model"].(string); got != "mimo-v2.5" {
 		t.Errorf("default_model = %q, want the chosen model", got)
 	}
-	want, ok := OpenCodeModelByID(OpenCodeBackend, "mimo-v2.5")
+	want, ok := openCodeModelByID(OpenCodeBackend, "mimo-v2.5")
 	if !ok {
 		t.Fatal("mimo-v2.5 is not in the catalogue")
 	}
@@ -180,11 +180,11 @@ func TestEnsureOpenCodeProviderKeepsOtherProvidersAndTheUsersOwnEdits(t *testing
 	if got, _ := pricing["input"].(float64); got != want.Input {
 		t.Errorf("pricing.input = %v, want the chosen model's %v", pricing["input"], want.Input)
 	}
-	// And the reply cap moves with it, for the reason OpenCodeOutputBudget
+	// And the reply cap moves with it, for the reason openCodeOutputBudget
 	// documents: the entry left on the previous model's ceiling truncates
 	// every chunk at a number this model does not need to stop at.
-	if got, _ := cfg["max_tokens"].(float64); int(got) != OpenCodeOutputBudget(want) {
-		t.Errorf("max_tokens = %v, want the chosen model's %d", cfg["max_tokens"], OpenCodeOutputBudget(want))
+	if got, _ := cfg["max_tokens"].(float64); int(got) != openCodeOutputBudget(want) {
+		t.Errorf("max_tokens = %v, want the chosen model's %d", cfg["max_tokens"], openCodeOutputBudget(want))
 	}
 	if got, _ := cfg["note"].(string); got != "hand-added" {
 		t.Errorf("note = %q, want the hand-added field preserved", got)
@@ -204,7 +204,7 @@ func TestEnsureOpenCodeProviderRefusesRatherThanOverwriteUnparseableJSON(t *test
 	if _, wrote, err := EnsureOpenCodeProvider(OpenCodeBackend, nil, ""); err == nil || wrote {
 		t.Fatalf("wrote=%v err=%v; want a refusal", wrote, err)
 	}
-	b, _ := os.ReadFile(ProvidersPath())
+	b, _ := os.ReadFile(providersPath())
 	if string(b) != string(half) {
 		t.Errorf("the file was rewritten:\n%s", b)
 	}
@@ -217,7 +217,7 @@ func TestEnsureOpenCodeProviderIsANoOpForEveryOtherBackend(t *testing.T) {
 			t.Errorf("EnsureOpenCodeProvider(%q) = %q, %v, %v; want silent no-op", b, path, wrote, err)
 		}
 	}
-	if _, err := os.Stat(ProvidersPath()); !os.IsNotExist(err) {
+	if _, err := os.Stat(providersPath()); !os.IsNotExist(err) {
 		t.Errorf("providers.json was created for a backend that does not use it")
 	}
 }
@@ -314,7 +314,7 @@ func resetCatalog(t *testing.T) {
 
 func TestTheBakedCatalogueCoversTheDefaultModel(t *testing.T) {
 	resetCatalog(t)
-	m, ok := OpenCodeModelByID(OpenCodeBackend, DefaultOpenCodeModel)
+	m, ok := openCodeModelByID(OpenCodeBackend, DefaultOpenCodeModel)
 	if !ok {
 		t.Fatalf("%q is not in the catalogue", DefaultOpenCodeModel)
 	}
@@ -370,7 +370,7 @@ func TestRefreshOpenCodeCatalogTakesAvailabilityFromTheGateway(t *testing.T) {
 	if got[2].ID != "unlisted-model" || got[2].Priced {
 		t.Errorf("an unpriced served model is mishandled: %+v", got[2])
 	}
-	if _, ok := OpenCodeModelByID(OpenCodeBackend, "phantom-model"); ok {
+	if _, ok := openCodeModelByID(OpenCodeBackend, "phantom-model"); ok {
 		t.Error("a models.dev model the gateway does not serve reached the catalogue")
 	}
 
@@ -397,7 +397,7 @@ func TestRefreshOpenCodeCatalogKeepsTheBakedListWhenTheGatewayCannotBeReached(t 
 	if len(got) != len(openCodeCatalog) {
 		t.Errorf("got %d models, want the baked-in %d", len(got), len(openCodeCatalog))
 	}
-	if _, ok := OpenCodeModelByID(OpenCodeBackend, DefaultOpenCodeModel); !ok {
+	if _, ok := openCodeModelByID(OpenCodeBackend, DefaultOpenCodeModel); !ok {
 		t.Error("a failed refresh emptied the catalogue")
 	}
 }
@@ -469,15 +469,15 @@ func TestOpenCodeOutputBudgetAsksForWhatTheModelWillActuallyGenerate(t *testing.
 	// The case that motivated the whole function: a chunk of 60_000 tokens of
 	// corpus answers at roughly six tenths of what it read, so a cap of
 	// 16_384 truncates it. This model allows 384_000 and the entry must say so.
-	flash, ok := OpenCodeModelByID(OpenCodeBackend, "deepseek-v4.1-flash")
+	flash, ok := openCodeModelByID(OpenCodeBackend, "deepseek-v4.1-flash")
 	if !ok {
 		t.Fatal("deepseek-v4.1-flash is not in the catalogue")
 	}
-	if got := OpenCodeOutputBudget(flash); got != flash.MaxOutput {
-		t.Errorf("OpenCodeOutputBudget(%s) = %d, want the model's own %d",
+	if got := openCodeOutputBudget(flash); got != flash.MaxOutput {
+		t.Errorf("openCodeOutputBudget(%s) = %d, want the model's own %d",
 			flash.ID, got, flash.MaxOutput)
 	}
-	if OpenCodeOutputBudget(flash) <= openCodeMaxTokens {
+	if openCodeOutputBudget(flash) <= openCodeMaxTokens {
 		t.Errorf("a 384_000-token model still capped at the %d-token fallback", openCodeMaxTokens)
 	}
 
@@ -485,21 +485,21 @@ func TestOpenCodeOutputBudgetAsksForWhatTheModelWillActuallyGenerate(t *testing.
 	// it: the corpus has to fit in the same window. The reply is bounded by
 	// what is left after the prompt, not by the ceiling the model advertises.
 	whole := OpenCodeModel{ID: "w", Context: 500_000, MaxOutput: 500_000, Priced: true}
-	if got := OpenCodeOutputBudget(whole); got != 500_000-openCodeChunkHeadroom {
-		t.Errorf("OpenCodeOutputBudget(whole-window) = %d, want the window less the prompt (%d)",
+	if got := openCodeOutputBudget(whole); got != 500_000-openCodeChunkHeadroom {
+		t.Errorf("openCodeOutputBudget(whole-window) = %d, want the window less the prompt (%d)",
 			got, 500_000-openCodeChunkHeadroom)
 	}
 
 	// A model models.dev has no entry for publishes neither number, and there
 	// the old constant is the only figure known to work.
-	if got := OpenCodeOutputBudget(OpenCodeModel{ID: "unpriced"}); got != openCodeMaxTokens {
-		t.Errorf("OpenCodeOutputBudget(unpriced) = %d, want the %d-token fallback",
+	if got := openCodeOutputBudget(OpenCodeModel{ID: "unpriced"}); got != openCodeMaxTokens {
+		t.Errorf("openCodeOutputBudget(unpriced) = %d, want the %d-token fallback",
 			got, openCodeMaxTokens)
 	}
 	// And a model with a genuinely small ceiling is never talked up past it.
 	small := OpenCodeModel{ID: "s", Context: 202_752, MaxOutput: 32_768, Priced: true}
-	if got := OpenCodeOutputBudget(small); got != 32_768 {
-		t.Errorf("OpenCodeOutputBudget(small) = %d, want the model's own 32768", got)
+	if got := openCodeOutputBudget(small); got != 32_768 {
+		t.Errorf("openCodeOutputBudget(small) = %d, want the model's own 32768", got)
 	}
 }
 
@@ -597,7 +597,7 @@ func TestAnUnreachableGatewayIsNotAVerdictAboutTheModel(t *testing.T) {
 	if err := PreflightOpenCode(OpenCodeBackend, nil, "some-model"); err != nil {
 		t.Errorf("an unreachable gateway refused the run: %v", err)
 	}
-	if known, _, _ := OpenCodeVerdict(OpenCodeBackend, "some-model"); known {
+	if known, _, _ := cachedOpenCodeVerdict(OpenCodeBackend, "some-model"); known {
 		t.Error("a network failure was cached as a verdict about the model")
 	}
 }
@@ -635,7 +635,7 @@ func TestAnUnreachableGatewayIsDialledOncePerSweep(t *testing.T) {
 	if got := dials.Load(); got != 1 {
 		t.Fatalf("5 preflights dialled the gateway %d times, want 1", got)
 	}
-	if known, _, _ := OpenCodeVerdict(OpenCodeBackend, "some-model"); known {
+	if known, _, _ := cachedOpenCodeVerdict(OpenCodeBackend, "some-model"); known {
 		t.Error("a network failure was cached as a verdict about the model")
 	}
 	// Past the minute, it is asked again.
@@ -687,7 +687,7 @@ func TestTheZenPlanReadsItsOwnCatalogueAndDefaultsToAFreeModel(t *testing.T) {
 	if len(got) != 2 || got[0].ID != "free-model" {
 		t.Fatalf("Zen catalogue = %+v, want the free model first", got)
 	}
-	if !got[0].IsFree() || !strings.Contains(got[0].Label(), "free") {
+	if !got[0].isFree() || !strings.Contains(got[0].Label(), "free") {
 		t.Errorf("the free model is not labelled free: %q", got[0].Label())
 	}
 	// Zen's prices, not Go's: the same id is published under both providers
@@ -700,7 +700,7 @@ func TestTheZenPlanReadsItsOwnCatalogueAndDefaultsToAFreeModel(t *testing.T) {
 	}
 	// And the Go plan is untouched by any of it — separate catalogue, separate
 	// default, separate bill.
-	if _, ok := OpenCodeModelByID(OpenCodeBackend, "free-model"); ok {
+	if _, ok := openCodeModelByID(OpenCodeBackend, "free-model"); ok {
 		t.Error("a Zen model leaked into the Go catalogue")
 	}
 	if DefaultModelFor(OpenCodeBackend) != DefaultOpenCodeModel {
@@ -796,11 +796,11 @@ func TestVerifyOpenCodeCatalogSeparatesARefusalFromAnUnreachableGateway(t *testi
 	if !strings.Contains(details["regional-model"], "Internal server error") {
 		t.Errorf("refusal detail = %q, want the gateway's message", details["regional-model"])
 	}
-	if known, ok, _ := OpenCodeVerdict(OpenCodeBackend, "regional-model"); !known || ok {
+	if known, ok, _ := cachedOpenCodeVerdict(OpenCodeBackend, "regional-model"); !known || ok {
 		t.Error("the refusal was not cached")
 	}
 	// A verdict for one plan says nothing about the other.
-	if known, _, _ := OpenCodeVerdict(OpenCodeZenBackend, "regional-model"); known {
+	if known, _, _ := cachedOpenCodeVerdict(OpenCodeZenBackend, "regional-model"); known {
 		t.Error("a Go verdict was read as a Zen verdict")
 	}
 
@@ -822,13 +822,13 @@ func TestVerifyOpenCodeCatalogSeparatesARefusalFromAnUnreachableGateway(t *testi
 				t.Errorf("%s reported as refused after a connection failure: %q", id, detail)
 			}
 		})
-	if known, _, _ := OpenCodeVerdict(OpenCodeBackend, "good-model"); known {
+	if known, _, _ := cachedOpenCodeVerdict(OpenCodeBackend, "good-model"); known {
 		t.Error("a connection failure was cached as a verdict about the model")
 	}
 }
 
 // Among free models the widest window wins, for the reason
-// OpenCodeOutputBudget documents: a narrow window is what makes a chunk split,
+// openCodeOutputBudget documents: a narrow window is what makes a chunk split,
 // retry and lose files, and price cannot break the tie when every candidate
 // is free.
 func TestTheZenDefaultPrefersTheWidestFreeWindow(t *testing.T) {

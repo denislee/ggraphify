@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
@@ -224,7 +225,7 @@ func (a *App) fillActivity(live []jobs.Snapshot) {
 		a.activityList.Append(a.activityRow(s))
 	}
 	if more > 0 {
-		l := label("+" + gfy.Itoa(more) + " more queued — J lists them all")
+		l := label("+" + strconv.Itoa(more) + " more queued — J lists them all")
 		l.AddCSSClass("dim-label")
 		a.activityList.Append(l)
 	}
@@ -286,11 +287,11 @@ func (a *App) activityRow(s jobs.Snapshot) *gtk.Box {
 // is not a status line — and names the queue only when there is one.
 func activityLabel(queued, running int) string {
 	var b strings.Builder
-	b.WriteString(gfy.Itoa(running))
+	b.WriteString(strconv.Itoa(running))
 	b.WriteString(" running")
 	if queued > 0 {
 		b.WriteString(" · ")
-		b.WriteString(gfy.Itoa(queued))
+		b.WriteString(strconv.Itoa(queued))
 		b.WriteString(" queued")
 	}
 	return b.String()

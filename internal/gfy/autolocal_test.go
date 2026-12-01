@@ -72,12 +72,12 @@ func TestAutoLocalModelRefusesWithoutAServer(t *testing.T) {
 
 func TestEmbeddingModel(t *testing.T) {
 	for _, m := range []string{"nomic-embed-text", "mxbai-embed-large", "bge-m3", "all-minilm"} {
-		if !EmbeddingModel(m) {
+		if !embeddingModel(m) {
 			t.Errorf("%s should be recognised as an embedding model", m)
 		}
 	}
 	for _, m := range []string{"qwen2.5-coder:7b", "llama3.2:3b", "deepseek-coder:6.7b"} {
-		if EmbeddingModel(m) {
+		if embeddingModel(m) {
 			t.Errorf("%s is a chat model and must stay pickable", m)
 		}
 	}

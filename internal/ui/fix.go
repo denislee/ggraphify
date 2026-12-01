@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -208,7 +209,7 @@ func (a *App) confirmFix(req fixRequest) {
 	} else {
 		body.WriteString(plural(len(plans), "repository", "repositories") + " to fix")
 		if healthy > 0 {
-			body.WriteString(" (" + gfy.Itoa(healthy) + " already healthy, skipped)")
+			body.WriteString(" (" + strconv.Itoa(healthy) + " already healthy, skipped)")
 		}
 		body.WriteString("\n")
 	}
@@ -268,13 +269,13 @@ func (a *App) confirmFix(req fixRequest) {
 	typed := (metered || req.everyRepo) && len(plans) > 1 && len(plans) >= set.ConfirmBatchAt
 	if typed {
 		entry = gtk.NewEntry()
-		entry.SetPlaceholderText("type " + gfy.Itoa(len(plans)) + " to confirm")
+		entry.SetPlaceholderText("type " + strconv.Itoa(len(plans)) + " to confirm")
 		box := gtk.NewBox(gtk.OrientationVertical, 8)
 		box.Append(a.fixPlanWidget(plans))
 		box.Append(entry)
 		dlg.SetExtraChild(box)
 		dlg.SetResponseEnabled("fix", false)
-		want := gfy.Itoa(len(plans))
+		want := strconv.Itoa(len(plans))
 		entry.ConnectChanged(func() {
 			dlg.SetResponseEnabled("fix", strings.TrimSpace(entry.Text()) == want)
 		})
@@ -332,7 +333,7 @@ func (a *App) fixPlanWidget(plans []rowPlan) gtk.Widgetter {
 			if s.Cost() == gfy.Metered {
 				tag = "  ⚠ METERED"
 			}
-			text.WriteString("\n" + gfy.Itoa(n+1) + ". " + gfy.Title(s.Kind) + tag + "\n" +
+			text.WriteString("\n" + strconv.Itoa(n+1) + ". " + gfy.Title(s.Kind) + tag + "\n" +
 				"   " + s.Why + "\n   $ " + gfy.Quote(gfy.Argv(s.Kind, p)) + "\n")
 		}
 		for _, i := range rp.plan.Unreachable {
@@ -379,7 +380,7 @@ func (a *App) runFix(plans []rowPlan, metered bool) {
 			steps = append(steps, jobs.ChainStep{
 				Kind:   s.Kind,
 				Repo:   rp.row.Path,
-				Label:  "Fix " + gfy.Itoa(n+1) + "/" + gfy.Itoa(total) + " · " + gfy.Title(s.Kind) + " · " + rp.row.Name,
+				Label:  "Fix " + strconv.Itoa(n+1) + "/" + strconv.Itoa(total) + " · " + gfy.Title(s.Kind) + " · " + rp.row.Name,
 				Params: p,
 				Env:    a.opts.Store.Overlay(rp.row.Path),
 			})

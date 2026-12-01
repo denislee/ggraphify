@@ -3,6 +3,7 @@ package ui
 import (
 	"path/filepath"
 	"slices"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -493,7 +494,7 @@ func (a *App) runAutoFix(actions []autofix.Action, pol autofix.Policy) {
 			steps = append(steps, jobs.ChainStep{
 				Kind: s.Kind,
 				Repo: row.Path,
-				Label: "Auto-fix " + gfy.Itoa(n+1) + "/" + gfy.Itoa(total) + " · " +
+				Label: "Auto-fix " + strconv.Itoa(n+1) + "/" + strconv.Itoa(total) + " · " +
 					gfy.Title(s.Kind) + " · " + row.Name,
 				Params: p,
 				Env:    a.opts.Store.Overlay(row.Path),

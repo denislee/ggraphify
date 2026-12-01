@@ -23,12 +23,12 @@ import (
 // GraftBinVar overrides the executable, the same escape hatch GRAPHIFY_BIN is.
 const GraftBinVar = "GRAFT_BIN"
 
-// GraftBin resolves the graft executable: $GRAFT_BIN, then PATH, then the
+// graftBin resolves the graft executable: $GRAFT_BIN, then PATH, then the
 // usual global-npm locations. As with Bin, the path is resolved rather than
 // left to exec: a board launched from a .desktop entry inherits the session's
 // PATH, which on a machine that installs node through nvm does not have graft
 // on it.
-func GraftBin() string {
+func graftBin() string {
 	if v := strings.TrimSpace(os.Getenv(GraftBinVar)); v != "" {
 		return v
 	}
@@ -58,7 +58,7 @@ func GraftBin() string {
 // fan-out of forty jobs that all fail with "executable file not found" is a
 // worse way to learn it.
 func GraftReady() (bool, string) {
-	bin := GraftBin()
+	bin := graftBin()
 	if filepath.Base(bin) == bin {
 		return false, "graft is not installed on this machine, or not on this session's PATH. " +
 			"Install it with `npm i -g @nanonets/graft`, or point " + GraftBinVar + " at it."
@@ -107,7 +107,7 @@ var (
 )
 
 func probeGraft(ctx context.Context) GraftVersion {
-	bin := GraftBin()
+	bin := graftBin()
 	v := GraftVersion{Bin: bin}
 	if ctx == nil {
 		ctx = context.Background()

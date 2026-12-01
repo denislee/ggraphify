@@ -134,7 +134,7 @@ func ClaudeAccounts(sel string) []ClaudeAccount {
 		out = append(out, ClaudeAccount{
 			Dir:        dir,
 			Name:       claudeAccountName(dir),
-			Credential: exists && ClaudeCredential(dir) != "",
+			Credential: exists && claudeCredential(dir) != "",
 			Default:    dir == defaultClaudeDir(),
 			Inherited:  sameDirSpelling(dir, os.Getenv(ClaudeConfigDirVar)),
 			Missing:    !exists,
@@ -172,9 +172,9 @@ func ClaudeAccounts(sel string) []ClaudeAccount {
 	return out
 }
 
-// ClaudeCredential returns the stored-login file inside a configuration
+// claudeCredential returns the stored-login file inside a configuration
 // directory, or "" when there is none. The file is never opened.
-func ClaudeCredential(dir string) string {
+func claudeCredential(dir string) string {
 	for _, n := range ClaudeCredentialFiles {
 		p := filepath.Join(dir, n)
 		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
@@ -208,7 +208,7 @@ func ClaudeAccountFor(sel string) ClaudeAccount {
 	return ClaudeAccount{
 		Dir:        d,
 		Name:       claudeAccountName(d),
-		Credential: exists && ClaudeCredential(d) != "",
+		Credential: exists && claudeCredential(d) != "",
 		Default:    d == defaultClaudeDir(),
 		Inherited:  sameDirSpelling(d, os.Getenv(ClaudeConfigDirVar)),
 		Missing:    !exists,
@@ -274,7 +274,7 @@ func defaultClaudeDir() string {
 }
 
 func looksLikeClaudeDir(dir string) bool {
-	if ClaudeCredential(dir) != "" {
+	if claudeCredential(dir) != "" {
 		return true
 	}
 	for _, n := range []string{"settings.json", "CLAUDE.md", "projects", "skills", "statsig", ".claude.json"} {

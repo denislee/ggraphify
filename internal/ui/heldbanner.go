@@ -1,6 +1,6 @@
 package ui
 
-import "github.com/dns/ggraphify/internal/gfy"
+import "strconv"
 
 // A held queue is work that will never start on its own.
 //
@@ -35,7 +35,7 @@ func (a *App) refreshHeldBanner() {
 		a.heldBanner.SetTitle(plural(n, "job is", "jobs are") + " waiting to be started — " +
 			"held because it costs something, or because it was running when this board " +
 			"last closed")
-		a.heldBanner.SetButtonLabel("Start all held (" + gfy.Itoa(n) + ")")
+		a.heldBanner.SetButtonLabel("Start all held (" + strconv.Itoa(n) + ")")
 	}
 	a.heldBanner.SetRevealed(true)
 }

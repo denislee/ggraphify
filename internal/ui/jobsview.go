@@ -1,6 +1,7 @@
 package ui
 
 import (
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
@@ -323,7 +324,7 @@ func (v *jobsView) refreshStart() {
 	}
 	n := v.a.runner.HeldCount()
 	v.startAll.SetVisible(n > 0)
-	v.startAll.SetLabel("Start all held (" + gfy.Itoa(n) + ")")
+	v.startAll.SetLabel("Start all held (" + strconv.Itoa(n) + ")")
 }
 
 // refreshStopAll keeps the button's label and sensitivity on the actual queue:
@@ -340,7 +341,7 @@ func (v *jobsView) refreshStopAll() {
 		v.stopAll.SetSensitive(false)
 		return
 	}
-	v.stopAll.SetLabel("Stop all (" + gfy.Itoa(n) + ")")
+	v.stopAll.SetLabel("Stop all (" + strconv.Itoa(n) + ")")
 	v.stopAll.SetSensitive(true)
 }
 

@@ -144,7 +144,7 @@ const (
 	// openCodeMaxTokens matches what every OpenAI-compatible backend in
 	// llm.py's own table asks for. Every model on this plan allows far more,
 	// so it is the floor and the fallback rather than the answer —
-	// OpenCodeOutputBudget explains why asking for it verbatim cost whole
+	// openCodeOutputBudget explains why asking for it verbatim cost whole
 	// files.
 	openCodeMaxTokens = 16384
 
@@ -297,7 +297,7 @@ func OpenCodePlanFor(backend string) OpenCodePlan {
 // catalogue, because Zen bills per token and the model to fall back to is one
 // that costs nothing — which models those are is a fact the gateway and
 // models.dev publish rather than one this build can bake in. Of the free ones
-// it takes the widest context window, for the reason OpenCodeOutputBudget
+// it takes the widest context window, for the reason openCodeOutputBudget
 // documents at length: a chunk is 60_000 tokens of corpus and the reply runs
 // at six tenths of it, so a narrow window is what makes a run split, retry
 // and lose files. Among free models that is the only axis left to choose on.
@@ -314,7 +314,7 @@ func DefaultModelFor(backend string) string {
 	best := ""
 	bestCtx := -1
 	for _, m := range catalogue {
-		if m.IsFree() && m.Context > bestCtx {
+		if m.isFree() && m.Context > bestCtx {
 			best, bestCtx = m.ID, m.Context
 		}
 	}
@@ -334,9 +334,9 @@ func DefaultModelFor(backend string) string {
 	return ""
 }
 
-// IsFree reports a model the gateway serves at no charge — published as a
+// isFree reports a model the gateway serves at no charge — published as a
 // zero price, which is only meaningful when a price was published at all.
-func (m OpenCodeModel) IsFree() bool { return m.Priced && m.Input == 0 && m.Output == 0 }
+func (m OpenCodeModel) isFree() bool { return m.Priced && m.Input == 0 && m.Output == 0 }
 
 // OpenCodeCaveat explains the loopback address in the provider entry, which
 // is otherwise the most alarming thing in this backend's configuration.
@@ -383,14 +383,14 @@ func (m OpenCodeModel) Label() string {
 		s += " · $" + trimFloat(m.Input) + "/$" + trimFloat(m.Output) + " per 1M"
 	}
 	if m.Context > 0 {
-		s += " · " + Itoa(m.Context/1000) + "K context"
+		s += " · " + strconv.Itoa(m.Context/1000) + "K context"
 	}
 	return s
 }
 
 func trimFloat(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 
-// OpenCodeOutputBudget is the reply cap the provider entry declares for a
+// openCodeOutputBudget is the reply cap the provider entry declares for a
 // model — graphify's `max_tokens` — and it has to be the model's own limit
 // rather than a constant, because a constant cost this board whole files.
 //
@@ -424,7 +424,7 @@ func trimFloat(f float64) string { return strconv.FormatFloat(f, 'f', -1, 64) }
 // 500_000-token window leaves nowhere to put the corpus. Both are 0 for a
 // model models.dev has no entry for, and there the old constant stands: it is
 // the one number already known to work.
-func OpenCodeOutputBudget(m OpenCodeModel) int {
+func openCodeOutputBudget(m OpenCodeModel) int {
 	budget := m.MaxOutput
 	if m.Context > 0 {
 		if room := m.Context - openCodeChunkHeadroom; budget <= 0 || room < budget {
@@ -745,12 +745,12 @@ type httpStatusError struct {
 	code int
 }
 
-func (e *httpStatusError) Error() string { return e.url + ": HTTP " + Itoa(e.code) }
+func (e *httpStatusError) Error() string { return e.url + ": HTTP " + strconv.Itoa(e.code) }
 
-// OpenCodeModelByID finds a model in the catalogue. A miss is not a refusal:
+// openCodeModelByID finds a model in the catalogue. A miss is not a refusal:
 // a model this build has never heard of is still passed to the gateway, which
 // is the only thing that can actually say whether it exists.
-func OpenCodeModelByID(backend, id string) (OpenCodeModel, bool) {
+func openCodeModelByID(backend, id string) (OpenCodeModel, bool) {
 	id = strings.TrimSpace(id)
 	for _, m := range OpenCodeCatalog(backend) {
 		if m.ID == id {
@@ -772,14 +772,14 @@ func OpenCodeModelByID(backend, id string) (OpenCodeModel, bool) {
 func OpenCodeModelFor(backend string, overlay Env, model string) (m OpenCodeModel, origin string) {
 	plan := OpenCodePlanFor(backend)
 	if v := strings.TrimSpace(model); v != "" {
-		found, known := OpenCodeModelByID(plan.Backend, v)
+		found, known := openCodeModelByID(plan.Backend, v)
 		if !known {
 			return found, "the model setting (not in this build's catalogue — the gateway decides)"
 		}
 		return found, "the model setting"
 	}
 	if v := strings.TrimSpace(overlay[plan.ModelVar]); v != "" {
-		found, _ := OpenCodeModelByID(plan.Backend, v)
+		found, _ := openCodeModelByID(plan.Backend, v)
 		return found, "the overlay's " + plan.ModelVar
 	}
 	def := DefaultModelFor(plan.Backend)
@@ -789,9 +789,9 @@ func OpenCodeModelFor(backend string, overlay Env, model string) (m OpenCodeMode
 		// arrives with the first refresh.
 		return OpenCodeModel{}, "no default yet — refresh " + plan.Name + "'s model list"
 	}
-	found, _ := OpenCodeModelByID(plan.Backend, def)
+	found, _ := openCodeModelByID(plan.Backend, def)
 	if plan.DefaultModel == "" {
-		if found.IsFree() {
+		if found.isFree() {
 			return found, "the widest-context model " + plan.Name + " currently serves free"
 		}
 		return found, "the cheapest model " + plan.Name + " is currently serving"
@@ -825,11 +825,11 @@ func HasPlanKey(backend string) bool {
 	return strings.TrimSpace(os.Getenv(OpenCodePlanFor(backend).KeyVar)) != ""
 }
 
-// ProvidersPath is graphify's global custom-provider file. The project-local
+// providersPath is graphify's global custom-provider file. The project-local
 // .graphify/providers.json is deliberately not touched: llm.py ignores that
 // one unless GRAPHIFY_ALLOW_LOCAL_PROVIDERS is set, precisely because a file
 // that travels with a cloned repository can redirect a corpus and a key.
-func ProvidersPath() string {
+func providersPath() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ""
@@ -837,11 +837,11 @@ func ProvidersPath() string {
 	return filepath.Join(home, ".graphify", "providers.json")
 }
 
-// OpenCodeProvider is what ~/.graphify/providers.json currently says about
+// openCodeProvider is what ~/.graphify/providers.json currently says about
 // this provider: the endpoint it points at, the model it defaults to, and
 // whether it is there at all.
-func OpenCodeProvider(backend string) (baseURL, model string, registered bool) {
-	path := ProvidersPath()
+func openCodeProvider(backend string) (baseURL, model string, registered bool) {
+	path := providersPath()
 	if path == "" {
 		return "", "", false
 	}
@@ -872,7 +872,7 @@ func OpenCodeProvider(backend string) (baseURL, model string, registered bool) {
 // pair, so an entry left on last month's model reports the wrong number for
 // this month's — and an entry with no pricing at all is read as 0.0/0.0,
 // which reports a metered run as free. max_tokens is model-derived for the
-// same reason and joined the set for it; see OpenCodeOutputBudget. Any other
+// same reason and joined the set for it; see openCodeOutputBudget. Any other
 // field a user adds by hand survives, as does every other provider in the
 // file: it is decoded as raw JSON per name and re-encoded.
 //
@@ -890,7 +890,7 @@ func EnsureOpenCodeProvider(backend string, overlay Env, model string) (path str
 		return "", false, nil
 	}
 	plan := OpenCodePlanFor(backend)
-	path = ProvidersPath()
+	path = providersPath()
 	if path == "" {
 		return "", false, os.ErrNotExist
 	}
@@ -898,7 +898,7 @@ func EnsureOpenCodeProvider(backend string, overlay Env, model string) (path str
 	// entry claims it does. Starting it here rather than at the call site
 	// keeps the two facts — where graphify will connect, and what is
 	// listening there — written by one function.
-	proxy, err := StartOpenCodeProxy(plan.Backend)
+	proxy, err := startOpenCodeProxy(plan.Backend)
 	if err != nil {
 		return path, false, err
 	}
@@ -958,7 +958,7 @@ func EnsureOpenCodeProvider(backend string, overlay Env, model string) (path str
 		// board. Written once it would hold the last model's ceiling, so
 		// moving from a 32_768-token model to one that allows 384_000 would
 		// keep truncating every chunk at the old number.
-		"max_tokens": OpenCodeOutputBudget(m),
+		"max_tokens": openCodeOutputBudget(m),
 	}
 	same := true
 	for k, v := range managed {
@@ -1085,9 +1085,9 @@ var openCodeUnreachable sync.Map // verdictKey -> time.Time
 // submit, and short enough that a network that comes back is asked again.
 const openCodeUnreachableTTL = 60 * time.Second
 
-// OpenCodeVerdict is the cached answer for a model, without touching the
+// cachedOpenCodeVerdict is the cached answer for a model, without touching the
 // network: known is false when it has never been asked.
-func OpenCodeVerdict(backend, model string) (known, ok bool, detail string) {
+func cachedOpenCodeVerdict(backend, model string) (known, ok bool, detail string) {
 	v, hit := openCodeVerdicts.Load(verdictKey(backend, model))
 	if !hit {
 		return false, false, ""
@@ -1115,7 +1115,7 @@ func VerifyOpenCodeModel(ctx context.Context, backend, model string) (bool, stri
 	if model == "" {
 		return false, plan.Name + " has not said which models it serves yet."
 	}
-	if known, ok, detail := OpenCodeVerdict(plan.Backend, model); known {
+	if known, ok, detail := cachedOpenCodeVerdict(plan.Backend, model); known {
 		applog.Debugf("opencode verify: %s %s — cached verdict ok=%t %s", plan.Backend, model, ok, detail)
 		return ok, detail
 	}
@@ -1142,7 +1142,7 @@ func VerifyOpenCodeModel(ctx context.Context, backend, model string) (bool, stri
 	// that skipped them would fail for a reason the real traffic does not have.
 	// Ollama Cloud asks for neither, and is asked with neither.
 	if plan.SessionHeader {
-		req.Header.Set("x-opencode-session", OpenCodeSession())
+		req.Header.Set("x-opencode-session", openCodeSession())
 	}
 	req.Header.Set("User-Agent", "ggraphify/"+AppVersion)
 
@@ -1162,7 +1162,7 @@ func VerifyOpenCodeModel(ctx context.Context, backend, model string) (bool, stri
 
 	verdict := openCodeVerdict{ok: resp.StatusCode == http.StatusOK, at: time.Now()}
 	if !verdict.ok {
-		verdict.detail = model + ": the gateway answered HTTP " + Itoa(resp.StatusCode)
+		verdict.detail = model + ": the gateway answered HTTP " + strconv.Itoa(resp.StatusCode)
 		if msg := gatewayErrorMessage(raw); msg != "" {
 			verdict.detail += " — " + msg
 		}
@@ -1233,7 +1233,7 @@ func VerifyOpenCodeCatalog(ctx context.Context, backend string, models []OpenCod
 		if ctx.Err() != nil {
 			break
 		}
-		if known, ok, detail := OpenCodeVerdict(plan.Backend, m.ID); known {
+		if known, ok, detail := cachedOpenCodeVerdict(plan.Backend, m.ID); known {
 			report(m.ID, ok, detail)
 			continue
 		}
@@ -1304,7 +1304,7 @@ func OpenCodeReadyWith(backend string, overlay Env, model string) (bool, string)
 			plan.KeyURL + ", export it and relaunch the board — " +
 			"ggraphify never stores a key itself."
 	}
-	_, _, registered := OpenCodeProvider(plan.Backend)
+	_, _, registered := openCodeProvider(plan.Backend)
 	// The endpoint worth naming is the gateway, not the loopback address the
 	// entry carries: the proxy is an implementation detail of getting the
 	// session header on, and saying "127.0.0.1" here would only puzzle
@@ -1338,16 +1338,16 @@ func OpenCodeReadyWith(backend string, overlay Env, model string) (bool, string)
 	}
 	// A model already caught refusing is worth saying before the run, not
 	// after twenty-five chunks have failed on it.
-	if known, ok, detail := OpenCodeVerdict(plan.Backend, m.ID); known && !ok {
+	if known, ok, detail := cachedOpenCodeVerdict(plan.Backend, m.ID); known && !ok {
 		return false, detail + ". Pick another model below — a model can be listed by the " +
 			"gateway and still refuse this account or region."
 	}
 	s := plan.KeyVar + " is visible in this environment; requests go to " + where +
 		", " + plan.Billing + ".\nModel: " + m.Label() + " (from " + origin + ")."
 	if registered {
-		return true, s + " The provider is registered in " + Tilde(ProvidersPath()) + "."
+		return true, s + " The provider is registered in " + Tilde(providersPath()) + "."
 	}
-	return true, s + " The provider will be registered in " + Tilde(ProvidersPath()) +
+	return true, s + " The provider will be registered in " + Tilde(providersPath()) +
 		" when the first job is submitted — graphify has no built-in backend by this " +
 		"name, and reads custom ones from that file."
 }

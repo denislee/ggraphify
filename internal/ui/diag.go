@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"strconv"
 	"strings"
 	"time"
 
@@ -363,9 +364,9 @@ func describeBackend(set store.Settings) string {
 		// the endpoint does: it is the first thing to check when somebody
 		// reports that a local run took all night.
 		if p := gfy.ProbeLocal(eff); p.Slots > 0 {
-			name += ", " + gfy.Itoa(p.Slots) + " request slot(s)"
+			name += ", " + strconv.Itoa(p.Slots) + " request slot(s)"
 			if n := gfy.LocalConcurrency(eff); n > 1 {
-				name += ", " + gfy.Itoa(n) + " chunks in flight"
+				name += ", " + strconv.Itoa(n) + " chunks in flight"
 			}
 		}
 		if ok, why := gfy.LocalReady(eff, set.Model); !ok {

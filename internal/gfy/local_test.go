@@ -47,7 +47,7 @@ func TestOllamaBaseURL(t *testing.T) {
 	}
 }
 
-// IsLocalURL is the guard that stops the board telling someone a paid call is
+// isLocalURL is the guard that stops the board telling someone a paid call is
 // free. It must be conservative: anything it cannot prove is on this machine
 // or this network is remote.
 func TestIsLocalURL(t *testing.T) {
@@ -57,8 +57,8 @@ func TestIsLocalURL(t *testing.T) {
 		"http://gpubox.local:11434/v1", "http://host.docker.internal:11434/v1",
 	}
 	for _, u := range local {
-		if !IsLocalURL(u) {
-			t.Errorf("IsLocalURL(%q) = false, want true", u)
+		if !isLocalURL(u) {
+			t.Errorf("isLocalURL(%q) = false, want true", u)
 		}
 	}
 	remote := []string{
@@ -69,8 +69,8 @@ func TestIsLocalURL(t *testing.T) {
 		"http://localhost.attacker.example/v1",
 	}
 	for _, u := range remote {
-		if IsLocalURL(u) {
-			t.Errorf("IsLocalURL(%q) = true, want false", u)
+		if isLocalURL(u) {
+			t.Errorf("isLocalURL(%q) = true, want false", u)
 		}
 	}
 }
@@ -432,7 +432,7 @@ func TestProbeContext(t *testing.T) {
 		if p.Ctx != 4096 || p.CtxMax != 32768 || p.CtxModel != "qwen2.5-coder:7b" {
 			t.Fatalf("probe = %d/%d on %q", p.Ctx, p.CtxMax, p.CtxModel)
 		}
-		if !p.ContextTooSmall() {
+		if !p.contextTooSmall() {
 			t.Error("ollama's stock 4096 slot is the narrow case")
 		}
 		adv := p.ContextAdvice()
@@ -484,7 +484,7 @@ func TestProbeContext(t *testing.T) {
 		if p.Ctx != 0 {
 			t.Fatalf("a server this board cannot read the configuration of = %d", p.Ctx)
 		}
-		if p.ContextTooSmall() || p.ContextAdvice() != "" {
+		if p.contextTooSmall() || p.ContextAdvice() != "" {
 			t.Error("unmeasured must not be reported as narrow")
 		}
 		if got := LocalTokenBudget(OllamaBackend); got != 0 {
@@ -497,7 +497,7 @@ func TestProbeContext(t *testing.T) {
 		InvalidateLocalProbe()
 
 		p := ProbeLocal(OllamaBackend)
-		if p.ContextTooSmall() || p.ContextAdvice() != "" {
+		if p.contextTooSmall() || p.ContextAdvice() != "" {
 			t.Error("a server that was started right needs no advice")
 		}
 		if got := LocalTokenBudget(OllamaBackend); got != 32768-8192-1024-512 {
@@ -542,20 +542,20 @@ func TestLocalNoticeCarriesContext(t *testing.T) {
 // CPU, and a request killed on the deadline costs the file it was extracting.
 // A metered backend answers in seconds and keeps graphify's own default.
 func TestLocalAPITimeout(t *testing.T) {
-	if got := LocalAPITimeout(OllamaBackend, 1); got != LocalAPITimeoutSeconds {
-		t.Errorf("LocalAPITimeout(ollama) = %d, want %d", got, LocalAPITimeoutSeconds)
+	if got := localAPITimeout(OllamaBackend, 1); got != LocalAPITimeoutSeconds {
+		t.Errorf("localAPITimeout(ollama) = %d, want %d", got, LocalAPITimeoutSeconds)
 	}
 	// openai is local only once it has been repointed at a self-hosted
 	// server, and the timeout has to follow that same test rather than the
 	// backend's name.
-	if got := LocalAPITimeout(OpenAIBackend, 1); got != 0 {
+	if got := localAPITimeout(OpenAIBackend, 1); got != 0 {
 		t.Errorf("the metered openai API keeps graphify's default, got %d", got)
 	}
 	setEnv(t, OpenAIBaseURLVar, "http://127.0.0.1:8080/v1")
-	if got := LocalAPITimeout(OpenAIBackend, 1); got != LocalAPITimeoutSeconds {
+	if got := localAPITimeout(OpenAIBackend, 1); got != LocalAPITimeoutSeconds {
 		t.Errorf("a self-hosted openai server is local, got %d", got)
 	}
-	if got := LocalAPITimeout("claude", 1); got != 0 {
+	if got := localAPITimeout("claude", 1); got != 0 {
 		t.Errorf("a metered backend must keep graphify's default, got %d", got)
 	}
 	if LocalAPITimeoutSeconds <= 600 {
@@ -567,18 +567,18 @@ func TestLocalAPITimeout(t *testing.T) {
 	// wait, not just the generation. A flat timeout would make the extra lanes
 	// a source of killed chunks, which is the failure this timeout exists to
 	// prevent, re-introduced by the setting meant to make things faster.
-	if got := LocalAPITimeout(OllamaBackend, 3); got != LocalAPITimeoutSeconds*3 {
+	if got := localAPITimeout(OllamaBackend, 3); got != LocalAPITimeoutSeconds*3 {
 		t.Errorf("three lanes = %d, want %d", got, LocalAPITimeoutSeconds*3)
 	}
 	// Zero and negative are "one job", not "no timeout".
 	for _, n := range []int{0, -1} {
-		if got := LocalAPITimeout(OllamaBackend, n); got != LocalAPITimeoutSeconds {
-			t.Errorf("LocalAPITimeout(ollama, %d) = %d, want %d", n, got, LocalAPITimeoutSeconds)
+		if got := localAPITimeout(OllamaBackend, n); got != LocalAPITimeoutSeconds {
+			t.Errorf("localAPITimeout(ollama, %d) = %d, want %d", n, got, LocalAPITimeoutSeconds)
 		}
 	}
 	// And the ceiling is the spinner's, so no setting can produce a timeout
 	// that is effectively no bound at all.
-	if got := LocalAPITimeout(OllamaBackend, 9999); got != LocalAPITimeoutSeconds*MaxLocalLanes {
+	if got := localAPITimeout(OllamaBackend, 9999); got != LocalAPITimeoutSeconds*MaxLocalLanes {
 		t.Errorf("an absurd lane count = %d, want the %d-lane ceiling", got, MaxLocalLanes)
 	}
 }
@@ -706,7 +706,7 @@ func TestLocalEnvYieldsToTheUsersOwnOverlay(t *testing.T) {
 // alone would halve every chunk while appearing to double throughput — the
 // single most expensive mistake available in this file.
 func TestSizeOllamaKeepsTheSlotWidthWhenItAddsSlots(t *testing.T) {
-	s := SizeOllama()
+	s := sizeOllama()
 	if s.Slots < 1 || s.Slots > MaxOllamaSlots {
 		t.Fatalf("Slots = %d, outside [1,%d]", s.Slots, MaxOllamaSlots)
 	}
@@ -762,7 +762,7 @@ func TestThroughputAdvice(t *testing.T) {
 	setEnv(t, OllamaSlotsVar, "1")
 	InvalidateLocalProbe()
 	adv := ProbeLocal(OllamaBackend).ThroughputAdvice()
-	if want := SizeOllama(); want.Slots > 1 {
+	if want := sizeOllama(); want.Slots > 1 {
 		for _, s := range []string{OllamaParallelVar, OllamaContextVar} {
 			if !strings.Contains(adv, s) {
 				t.Errorf("advice must name %s, or following it halves every chunk: %q", s, adv)

@@ -25,7 +25,7 @@ func TestConcurrentProviderWritesKeepEveryEntry(t *testing.T) {
 		{OllamaCloudBackend, "gpt-oss:20b"},
 	}
 	for round := 0; round < 25; round++ {
-		_ = os.Remove(ProvidersPath())
+		_ = os.Remove(providersPath())
 		var wg sync.WaitGroup
 		for _, w := range writes {
 			wg.Add(1)
@@ -45,7 +45,7 @@ func TestConcurrentProviderWritesKeepEveryEntry(t *testing.T) {
 		}
 	}
 	// The rename leaves nothing behind but the file and its lock.
-	entries, err := os.ReadDir(filepath.Dir(ProvidersPath()))
+	entries, err := os.ReadDir(filepath.Dir(providersPath()))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -120,7 +120,7 @@ func TestTheOverlayModelIsTheOneRegistered(t *testing.T) {
 	if got, _ := entry["default_model"].(string); got != "glm-5.3" {
 		t.Errorf("default_model = %q, want the overlay's glm-5.3", got)
 	}
-	want, _ := OpenCodeModelByID(OllamaCloudBackend, "glm-5.3")
+	want, _ := openCodeModelByID(OllamaCloudBackend, "glm-5.3")
 	pricing, _ := entry["pricing"].(map[string]any)
 	if in, _ := pricing["input"].(float64); in != want.Input {
 		t.Errorf("pricing.input = %v, want glm-5.3's %v", in, want.Input)

@@ -227,7 +227,7 @@ func ApplyLocalSizing(p *Params) {
 		return
 	}
 	p.TokenBudget = LocalTokenBudget(p.Backend)
-	p.APITimeout = LocalAPITimeout(p.Backend, p.LocalLanes)
+	p.APITimeout = localAPITimeout(p.Backend, p.LocalLanes)
 	// And chunks in flight to match the slots the server actually has. This is
 	// the one parameter that changes how long a run takes rather than whether
 	// it succeeds: a two-slot server driven one chunk at a time finishes in
@@ -287,7 +287,7 @@ func LocalEnv(e Env, backend string) Env {
 	return setVar(e, GraphifyOllamaParallelVar, "1")
 }
 
-// LocalAPITimeout is the per-request timeout for a local backend, and 0 —
+// localAPITimeout is the per-request timeout for a local backend, and 0 —
 // leave graphify's own default alone — for a metered one, whose server is not
 // the slow party.
 //
@@ -303,7 +303,7 @@ func LocalEnv(e Env, backend string) Env {
 //
 // The runaway case it bounds is unaffected: a truncated prompt that never
 // emits a stop token still hits a wall, just a proportionate one.
-func LocalAPITimeout(backend string, lanes int) int {
+func localAPITimeout(backend string, lanes int) int {
 	if !IsLocalBackend(backend) {
 		return 0
 	}
@@ -424,7 +424,7 @@ func LocalBaseURL(backend string) string {
 		return OllamaBaseURL()
 	case OpenAIBackend:
 		u := strings.TrimSpace(os.Getenv(OpenAIBaseURLVar))
-		if u != "" && IsLocalURL(u) {
+		if u != "" && isLocalURL(u) {
 			return u
 		}
 	}
@@ -448,14 +448,14 @@ func IsLocalBackend(backend string) bool {
 	return false
 }
 
-// IsLocalURL reports whether a URL names a host on this machine or on a
+// isLocalURL reports whether a URL names a host on this machine or on a
 // private network — the test that separates "you are self-hosting a model"
 // from "you have repointed the openai backend at some other vendor".
 //
 // It is deliberately conservative: anything it cannot resolve to a literal
 // private address is treated as remote, because the cost of being wrong is a
 // confirm dialog that tells someone a paid API call is free.
-func IsLocalURL(raw string) bool {
+func isLocalURL(raw string) bool {
 	u, err := url.Parse(strings.TrimSpace(raw))
 	if err != nil || u.Host == "" {
 		return false
@@ -635,7 +635,7 @@ func statedSlots() (int, string) {
 func derivedSlots(base string) (int, string) {
 	// A server somewhere else is a server whose configuration is not on this
 	// disk. Guessing at it is how a remote one-slot server gets four chunks.
-	if !IsLocalURL(base) {
+	if !isLocalURL(base) {
 		return 1, "not measurable for a server on another host — assuming one at a time; " +
 			"set " + OllamaSlotsVar + " if you know it serves more"
 	}
@@ -677,7 +677,7 @@ func derivedSlots(base string) (int, string) {
 // environment is what a server started FROM this session would have got.
 //
 // The unit and environment readings are DIVIDED by the slot count: that is
-// the inverse of the arithmetic SizeOllama does when the board starts a server
+// the inverse of the arithmetic sizeOllama does when the board starts a server
 // itself, and it is the pessimistic reading of a variable whose split across
 // slots depends on which server is behind the port. Where the server does not
 // in fact divide, the derived slot is merely half of what it could have been —
@@ -707,7 +707,7 @@ func derivedContext(base string, slots int) (int, string) {
 			return n, OllamaContextSlotVar + "=" + strconv.Itoa(n) + ", stated per slot"
 		}
 	}
-	if !IsLocalURL(base) {
+	if !isLocalURL(base) {
 		return 0, "not measurable for a server on another host with nothing loaded — " +
 			"set " + OllamaContextSlotVar + " if you know its per-slot context"
 	}
@@ -862,7 +862,7 @@ type OllamaSizing struct {
 	Why string
 }
 
-// SizeOllama derives what a server on THIS machine should be run with.
+// sizeOllama derives what a server on THIS machine should be run with.
 //
 // Two bounds, and the smaller wins. Cores, because a slot is not free even
 // when the weights are on a GPU — prompt processing, sampling and the
@@ -875,7 +875,7 @@ type OllamaSizing struct {
 // The result is deliberately modest. "Use the whole computer" means every part
 // of it doing useful work at once, not one part of it oversubscribed while the
 // rest waits on it.
-func SizeOllama() OllamaSizing {
+func sizeOllama() OllamaSizing {
 	s := OllamaSizing{PerSlot: WantOllamaContext}
 
 	byCPU := runtime.NumCPU() / 4
@@ -989,11 +989,11 @@ func contextTokenBudget(ctx int) int {
 	return budget
 }
 
-// ContextTooSmall reports whether a measured slot is ollama's stock one, which
+// contextTooSmall reports whether a measured slot is ollama's stock one, which
 // works only because the budget above shrinks every chunk to fit it. It is a
 // warning and never a refusal: a narrow slot makes a run slower and its chunks
 // less connected, but it no longer makes the run fail.
-func (p LocalProbe) ContextTooSmall() bool {
+func (p LocalProbe) contextTooSmall() bool {
 	return p.Ctx > 0 && p.Ctx <= DefaultOllamaContext
 }
 
@@ -1004,7 +1004,7 @@ func (p LocalProbe) ContextTooSmall() bool {
 // not interchangeable: a system unit is edited with a drop-in and needs root,
 // and anything else takes the variable from the environment it is started in.
 func (p LocalProbe) ContextAdvice() string {
-	if !p.ContextTooSmall() {
+	if !p.contextTooSmall() {
 		return ""
 	}
 	want := WantOllamaContext
@@ -1055,7 +1055,7 @@ func (p LocalProbe) ThroughputAdvice() string {
 	if !p.Reach || p.Backend != OllamaBackend {
 		return ""
 	}
-	want := SizeOllama()
+	want := sizeOllama()
 	if p.Slots >= want.Slots {
 		return ""
 	}
@@ -1471,7 +1471,7 @@ func StartOllama() (string, error) {
 		//
 		// An explicit value already in the environment always wins — somebody
 		// who set one meant it — so each is a default, not an override.
-		tuning := ollamaServerEnv(SizeOllama())
+		tuning := ollamaServerEnv(sizeOllama())
 		cmd.Env = append(os.Environ(), tuning...)
 		if len(tuning) > 0 {
 			how += " with " + strings.Join(tuning, " ")
@@ -1667,7 +1667,7 @@ type errStr string
 
 func (e errStr) Error() string { return string(e) }
 
-// EmbeddingModel reports whether a served model name is an embedding or
+// embeddingModel reports whether a served model name is an embedding or
 // reranking model rather than a chat one.
 //
 // It exists for exactly one caller — the unattended fix loop, which may have
@@ -1676,7 +1676,7 @@ func (e errStr) Error() string { return string(e) }
 // costs one failed run; a false positive costs a model that is never picked
 // automatically and can still be chosen by hand in settings. The list is the
 // families ollama actually ships as embedders.
-func EmbeddingModel(name string) bool {
+func embeddingModel(name string) bool {
 	n := strings.ToLower(strings.TrimSpace(name))
 	for _, s := range []string{
 		"embed", "rerank", "bge-", "gte-", "e5-", "minilm", "all-mpnet",
@@ -1720,7 +1720,7 @@ func AutoLocalModel(backend, preferred string) (model string, ok bool, why strin
 		return want, true, ""
 	}
 	for _, m := range p.Models {
-		if !EmbeddingModel(m) {
+		if !embeddingModel(m) {
 			return m, true, ""
 		}
 	}

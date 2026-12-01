@@ -2,13 +2,13 @@ package ui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/diamondburned/gotk4-adwaita/pkg/adw"
 	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"github.com/dns/ggraphify/internal/board"
-	"github.com/dns/ggraphify/internal/gfy"
 	"github.com/dns/ggraphify/internal/graphstate"
 )
 
@@ -346,7 +346,7 @@ func folderKey(rows []board.Row) (string, []board.Group) {
 func folderLabels(n int, groups []board.Group) (labels, paths []string) {
 	labels = make([]string, 0, len(groups)+1)
 	paths = make([]string, 0, len(groups)+1)
-	labels = append(labels, groupAllLabel+"  ("+gfy.Itoa(n)+")")
+	labels = append(labels, groupAllLabel+"  ("+strconv.Itoa(n)+")")
 	paths = append(paths, "")
 	for _, g := range groups {
 		label := g.Label
@@ -355,7 +355,7 @@ func folderLabels(n int, groups []board.Group) (labels, paths []string) {
 			// absolute path: the indent is what says "inside the one above".
 			label = "   ↳ " + label
 		}
-		labels = append(labels, label+"  ("+gfy.Itoa(g.Count)+")")
+		labels = append(labels, label+"  ("+strconv.Itoa(g.Count)+")")
 		paths = append(paths, g.Path)
 	}
 	return labels, paths
@@ -409,12 +409,12 @@ func (a *App) groupThisRow() {
 
 func groupKeyOf(rows int, groups []board.Group) string {
 	var b strings.Builder
-	b.WriteString(gfy.Itoa(rows))
+	b.WriteString(strconv.Itoa(rows))
 	for _, g := range groups {
 		b.WriteByte('|')
 		b.WriteString(g.Path)
 		b.WriteByte(':')
-		b.WriteString(gfy.Itoa(g.Count))
+		b.WriteString(strconv.Itoa(g.Count))
 	}
 	return b.String()
 }

@@ -10,7 +10,7 @@ import (
 )
 
 // The OpenCode gateway this board runs on 127.0.0.1:11437 is served by the
-// GUI process itself (gfy.StartOpenCodeProxy). That endpoint is genuinely
+// GUI process itself (gfy's startOpenCodeProxy). That endpoint is genuinely
 // useful to other tools — a fleet-wide `graft build --deep` can be pointed at
 // it through ~/.graphify/providers.json, and on this machine one has been —
 // but it exists only for as long as this window does. An external consumer

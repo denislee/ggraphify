@@ -31,9 +31,9 @@ func TestTheProxyAddsWhatTheGatewayDemands(t *testing.T) {
 	defer upstream.Close()
 	t.Setenv(OpenCodeBaseURLVar, upstream.URL+"/v1")
 
-	base, err := StartOpenCodeProxy(OpenCodeBackend)
+	base, err := startOpenCodeProxy(OpenCodeBackend)
 	if err != nil {
-		t.Fatalf("StartOpenCodeProxy: %v", err)
+		t.Fatalf("startOpenCodeProxy: %v", err)
 	}
 	if !strings.HasPrefix(base, "http://127.0.0.1:") || !strings.HasSuffix(base, "/v1") {
 		t.Fatalf("base = %q, want a loopback /v1 URL", base)
@@ -79,12 +79,12 @@ func TestTheProxyAddsWhatTheGatewayDemands(t *testing.T) {
 
 	// The session id is one per process, which is the granularity the plan
 	// asks for: an extraction sweep is one conversation.
-	if OpenCodeSession() != got.Header.Get("x-opencode-session") {
+	if openCodeSession() != got.Header.Get("x-opencode-session") {
 		t.Error("the session id moved between requests")
 	}
 	// Idempotent: a second submit reuses the running proxy.
-	if again, err := StartOpenCodeProxy(OpenCodeBackend); err != nil || again != base {
-		t.Errorf("StartOpenCodeProxy again = %q, %v; want the same proxy", again, err)
+	if again, err := startOpenCodeProxy(OpenCodeBackend); err != nil || again != base {
+		t.Errorf("startOpenCodeProxy again = %q, %v; want the same proxy", again, err)
 	}
 }
 
@@ -97,9 +97,9 @@ func TestTheProxyForwardsNothingButTheGatewaysAPI(t *testing.T) {
 	defer upstream.Close()
 	t.Setenv(OpenCodeBaseURLVar, upstream.URL+"/v1")
 
-	base, err := StartOpenCodeProxy(OpenCodeBackend)
+	base, err := startOpenCodeProxy(OpenCodeBackend)
 	if err != nil {
-		t.Fatalf("StartOpenCodeProxy: %v", err)
+		t.Fatalf("startOpenCodeProxy: %v", err)
 	}
 	root := strings.TrimSuffix(base, "/v1")
 
@@ -149,13 +149,13 @@ func TestTheProxyKeepsTheTwoPlansApartByPath(t *testing.T) {
 	t.Setenv(OpenCodeBaseURLVar, goGW.URL+"/v1")
 	t.Setenv(OpenCodeZenBaseURLVar, zenGW.URL+"/v1")
 
-	goBase, err := StartOpenCodeProxy(OpenCodeBackend)
+	goBase, err := startOpenCodeProxy(OpenCodeBackend)
 	if err != nil {
-		t.Fatalf("StartOpenCodeProxy(go): %v", err)
+		t.Fatalf("startOpenCodeProxy(go): %v", err)
 	}
-	zenBase, err := StartOpenCodeProxy(OpenCodeZenBackend)
+	zenBase, err := startOpenCodeProxy(OpenCodeZenBackend)
 	if err != nil {
-		t.Fatalf("StartOpenCodeProxy(zen): %v", err)
+		t.Fatalf("startOpenCodeProxy(zen): %v", err)
 	}
 	if !strings.HasSuffix(zenBase, "/zen/v1") {
 		t.Fatalf("zen base = %q, want the plan's own path on the proxy", zenBase)
@@ -209,9 +209,9 @@ func TestTheProxyLogsWhyTheGatewayRefused(t *testing.T) {
 	defer upstream.Close()
 	t.Setenv(OpenCodeBaseURLVar, upstream.URL+"/v1")
 
-	base, err := StartOpenCodeProxy(OpenCodeBackend)
+	base, err := startOpenCodeProxy(OpenCodeBackend)
 	if err != nil {
-		t.Fatalf("StartOpenCodeProxy: %v", err)
+		t.Fatalf("startOpenCodeProxy: %v", err)
 	}
 	applog.Default.Clear()
 	req, _ := http.NewRequest(http.MethodPost, base+"/chat/completions",
@@ -282,17 +282,17 @@ func TestASharedProxyIsCheckedForEveryPlan(t *testing.T) {
 	resetProxy(t)
 	fakeSiblingProxy(t, "go")
 
-	if _, err := StartOpenCodeProxy(OpenCodeBackend); err != nil {
-		t.Fatalf("StartOpenCodeProxy(go) on a Go-only sibling: %v", err)
+	if _, err := startOpenCodeProxy(OpenCodeBackend); err != nil {
+		t.Fatalf("startOpenCodeProxy(go) on a Go-only sibling: %v", err)
 	}
 	if _, owned, _, _ := OpenCodeProxyActivity(); owned {
 		t.Fatal("owned = true, want the sibling's proxy shared")
 	}
-	if base, err := StartOpenCodeProxy(OllamaCloudBackend); err == nil {
-		t.Fatalf("StartOpenCodeProxy(ollama-cloud) = %q, nil; want a refusal — the sibling does not serve that path", base)
+	if base, err := startOpenCodeProxy(OllamaCloudBackend); err == nil {
+		t.Fatalf("startOpenCodeProxy(ollama-cloud) = %q, nil; want a refusal — the sibling does not serve that path", base)
 	}
-	if base, err := StartOpenCodeProxy(OpenCodeZenBackend); err == nil {
-		t.Fatalf("StartOpenCodeProxy(zen) = %q, nil; want a refusal", base)
+	if base, err := startOpenCodeProxy(OpenCodeZenBackend); err == nil {
+		t.Fatalf("startOpenCodeProxy(zen) = %q, nil; want a refusal", base)
 	}
 }
 
@@ -302,18 +302,18 @@ func TestASharedProxyIsReboundAfterItsOwnerQuits(t *testing.T) {
 	resetProxy(t)
 	sib := fakeSiblingProxy(t, "go,zen,ollama")
 
-	first, err := StartOpenCodeProxy(OpenCodeBackend)
+	first, err := startOpenCodeProxy(OpenCodeBackend)
 	if err != nil {
-		t.Fatalf("StartOpenCodeProxy: %v", err)
+		t.Fatalf("startOpenCodeProxy: %v", err)
 	}
 	if _, owned, _, _ := OpenCodeProxyActivity(); owned {
 		t.Fatal("owned = true, want the sibling's proxy shared")
 	}
 	sib.Close()
 
-	again, err := StartOpenCodeProxy(OpenCodeBackend)
+	again, err := startOpenCodeProxy(OpenCodeBackend)
 	if err != nil {
-		t.Fatalf("StartOpenCodeProxy after the owner quit: %v", err)
+		t.Fatalf("startOpenCodeProxy after the owner quit: %v", err)
 	}
 	if again != first {
 		t.Errorf("base = %q, want the same port %q bound here", again, first)
@@ -340,9 +340,9 @@ func TestConcurrentStartsBindOneProxy(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			b, err := StartOpenCodeProxy(OpenCodeBackend)
+			b, err := startOpenCodeProxy(OpenCodeBackend)
 			if err != nil {
-				t.Errorf("StartOpenCodeProxy: %v", err)
+				t.Errorf("startOpenCodeProxy: %v", err)
 			}
 			bases <- b
 		}()
@@ -363,7 +363,7 @@ func TestConcurrentStartsBindOneProxy(t *testing.T) {
 // the fixed default, which another ggraphify can find and share.
 func TestPortZeroIsRefused(t *testing.T) {
 	t.Setenv(OpenCodePortVar, "0")
-	if got := OpenCodeProxyPort(); got != DefaultOpenCodePort {
-		t.Errorf("OpenCodeProxyPort() with %s=0 = %d, want the default %d", OpenCodePortVar, got, DefaultOpenCodePort)
+	if got := openCodeProxyPort(); got != DefaultOpenCodePort {
+		t.Errorf("openCodeProxyPort() with %s=0 = %d, want the default %d", OpenCodePortVar, got, DefaultOpenCodePort)
 	}
 }

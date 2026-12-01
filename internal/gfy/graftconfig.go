@@ -45,7 +45,7 @@ const GraftMCPFile = ".claude.json"
 // GraftMCPKey is the server name graft registers itself under.
 const GraftMCPKey = "graft"
 
-// GraftInitDir is where `graft init` writes the user-level wiring, and it is
+// graftInitDir is where `graft init` writes the user-level wiring, and it is
 // NOT the directory the rest of this file inspects.
 //
 // graft resolves it from the home directory alone — `installClaudeGlobal(home
@@ -59,7 +59,7 @@ const GraftMCPKey = "graft"
 // ~/.claude-work in force, this inspection reads that directory, `graft init`
 // writes ~/.claude, and a Fix button that ran it would leave the very checks
 // that enabled it red. GraftSetup.InitWrites is how the report says so.
-func GraftInitDir() string {
+func graftInitDir() string {
 	home, err := os.UserHomeDir()
 	if err != nil {
 		return ".claude"
@@ -71,7 +71,7 @@ func GraftInitDir() string {
 // what a dialog about running it must name — not the paths of the account
 // being inspected, and not the shim some other account's hooks point at.
 func GraftInitTargets() (shim, settings, mcp string) {
-	dir := GraftInitDir()
+	dir := graftInitDir()
 	mcp = GraftMCPFile
 	if home, err := os.UserHomeDir(); err == nil {
 		mcp = filepath.Join(home, GraftMCPFile)
@@ -133,7 +133,7 @@ func InspectGraft(v GraftVersion, sel string) GraftSetup {
 		Settings: filepath.Join(dir, "settings.json"),
 		Bin:      v.Bin,
 		Version:  v.Number,
-		InitDir:  GraftInitDir(),
+		InitDir:  graftInitDir(),
 	}
 	s.InitWrites = sameDirSpelling(s.InitDir, dir)
 

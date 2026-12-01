@@ -23,6 +23,7 @@ import (
 	"io/fs"
 	"log"
 	"os"
+	"strconv"
 	"strings"
 	"sync"
 	"time"
@@ -1073,11 +1074,11 @@ func (a *App) refreshStatus() {
 	// moved under — which is exactly what the sync button acts on.
 	if c.Grafted > 0 {
 		b.WriteString(" · ")
-		b.WriteString(gfy.Itoa(c.Grafted))
+		b.WriteString(strconv.Itoa(c.Grafted))
 		b.WriteString(" grafted")
 		if c.GraftStale > 0 {
 			b.WriteString(" (")
-			b.WriteString(gfy.Itoa(c.GraftStale))
+			b.WriteString(strconv.Itoa(c.GraftStale))
 			b.WriteString(" stale)")
 		}
 	}
@@ -1086,11 +1087,11 @@ func (a *App) refreshStatus() {
 	// superseded extraction of. Both are invisible from inside a checkout.
 	if c.InGlobal > 0 {
 		b.WriteString(" · ")
-		b.WriteString(gfy.Itoa(c.InGlobal))
+		b.WriteString(strconv.Itoa(c.InGlobal))
 		b.WriteString(" in global")
 		if c.GlobalStale > 0 {
 			b.WriteString(" (")
-			b.WriteString(gfy.Itoa(c.GlobalStale))
+			b.WriteString(strconv.Itoa(c.GlobalStale))
 			b.WriteString(" stale)")
 		}
 	}
@@ -1105,16 +1106,16 @@ func (a *App) refreshStatus() {
 			// waiting all afternoon for work that is waiting for them.
 			if held := a.runner.HeldCount(); held > 0 {
 				b.WriteString(" (")
-				b.WriteString(gfy.Itoa(held))
+				b.WriteString(strconv.Itoa(held))
 				b.WriteString(" held)")
 			}
 		}
 		b.WriteString(" (")
-		b.WriteString(gfy.Itoa(free))
+		b.WriteString(strconv.Itoa(free))
 		b.WriteString(" free / ")
-		b.WriteString(gfy.Itoa(metered))
+		b.WriteString(strconv.Itoa(metered))
 		b.WriteString(" metered / ")
-		b.WriteString(gfy.Itoa(localLanes))
+		b.WriteString(strconv.Itoa(localLanes))
 		b.WriteString(" local lanes)")
 	}
 	if a.groupID != "" {
@@ -1126,7 +1127,7 @@ func (a *App) refreshStatus() {
 		b.WriteString(": ")
 		// The filter model already holds the answer; materialising the rows
 		// to count them would be a 300-struct copy on every one-second tick.
-		b.WriteString(gfy.Itoa(int(a.filter.NItems())))
+		b.WriteString(strconv.Itoa(int(a.filter.NItems())))
 		b.WriteString(" shown")
 	}
 	if a.selectMode {
@@ -1154,9 +1155,9 @@ func (a *App) refreshStatus() {
 		// compositor may give this window a cell too small for the status bar
 		// to be legible, and the title is what the window switcher shows
 		// either way.
-		sub := plural(c.Repos, "repo", "repos") + " · " + gfy.Itoa(c.Graphed) + " graphed"
+		sub := plural(c.Repos, "repo", "repos") + " · " + strconv.Itoa(c.Graphed) + " graphed"
 		if c.Stale > 0 {
-			sub += " · " + gfy.Itoa(c.Stale) + " stale"
+			sub += " · " + strconv.Itoa(c.Stale) + " stale"
 		}
 		if running > 0 {
 			sub += " · " + plural(running, "job", "jobs") + " running"
