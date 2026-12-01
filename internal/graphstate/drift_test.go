@@ -2,8 +2,10 @@ package graphstate
 
 import (
 	"os"
+	"os/exec"
 	"path/filepath"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 )
@@ -169,6 +171,44 @@ func TestDriftIgnoresGraftAgentFiles(t *testing.T) {
 	d = DriftOf(f.repo, f.out, nil, Baseline{})
 	if len(d.Added) != 1 || d.Added[0] != "b.md" {
 		t.Fatalf("Added = %v, want exactly [b.md]", d.Added)
+	}
+}
+
+// W1: a drift pass on an unchanged graft-wired checkout must not spawn git
+// for its root files — the pass reruns every 45 s across every repository,
+// and one `git ls-files` per root file per pass dominated its cost.
+func TestDriftDoesNotRespawnGitForGraftRootFiles(t *testing.T) {
+	gitBin, err := exec.LookPath("git")
+	if err != nil {
+		t.Skip("git is not on PATH")
+	}
+	f := newFixture(t)
+	if out, err := exec.Command("git", "-C", f.repo, "init", "-q").CombinedOutput(); err != nil {
+		t.Fatalf("git init: %v: %s", err, out)
+	}
+	f.write("a.md", "# a")
+	f.manifest(map[string]float64{"a.md": future()})
+	f.write("AGENTS.md", "# agents")
+	f.write(".mcp.json", "{}")
+	f.write("opencode.json", "{}")
+
+	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "spawns")
+	script := "#!/bin/sh\necho x >> '" + log + "'\nexec '" + gitBin + "' \"$@\"\n"
+	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	spawns := func() int { b, _ := os.ReadFile(log); return strings.Count(string(b), "x") }
+
+	if d := DriftOf(f.repo, f.out, nil, Baseline{}); len(d.Added) != 0 {
+		t.Fatalf("Added = %v, want none — graft's root files are excluded", d.Added)
+	}
+	first := spawns()
+	if d := DriftOf(f.repo, f.out, nil, Baseline{}); len(d.Added) != 0 {
+		t.Fatalf("second pass Added = %v, want none", d.Added)
+	}
+	if n := spawns() - first; n != 0 {
+		t.Fatalf("second pass on an unchanged checkout spawned git %d times, want 0", n)
 	}
 }
 

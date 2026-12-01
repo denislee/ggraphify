@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"sort"
 	"strings"
 	"time"
@@ -291,6 +292,8 @@ func DriftOf(repo, out string, ignore map[string]bool, base Baseline) Drift {
 		outDir = r
 	}
 	gi := newIgnoreTree(repo)
+	var graftUntracked []string
+	graftAsked := false
 	_ = filepath.WalkDir(repo, func(path string, de fs.DirEntry, err error) error {
 		if err != nil {
 			return nil
@@ -324,10 +327,16 @@ func DriftOf(repo, out string, ignore map[string]bool, base Baseline) Drift {
 			}
 			return nil
 		}
-		if isGraftRootFile(rel) && graftart.Untracked(repo, rel) {
-			// graphify is passed --exclude for these (gfy via
-			// graftart.Excludes), so they are not drift.
-			return nil
+		if isGraftRootFile(rel) {
+			// graphify is passed --exclude for the untracked ones (gfy via
+			// graftart.Excludes), so they are not drift. Asked once per walk;
+			// graftart memoises the answer on the git index.
+			if !graftAsked {
+				graftUntracked, graftAsked = graftart.UntrackedRootFiles(repo), true
+			}
+			if slices.Contains(graftUntracked, rel) {
+				return nil
+			}
 		}
 		ext := filepath.Ext(name)
 		if e, ok := man[rel]; ok {
