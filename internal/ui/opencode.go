@@ -457,9 +457,7 @@ func shortVerdict(detail string) string {
 	if i := strings.Index(detail, ": "); i >= 0 && i+2 < len(detail) {
 		detail = detail[i+2:]
 	}
-	const max = 60
-	if len(detail) > max {
-		return detail[:max] + "…"
-	}
-	return detail
+	// By rune: the gateway's message and the board's own em dash both reach
+	// here, and a byte cut put invalid UTF-8 into a GtkStringList.
+	return ellipsis(detail, 61)
 }

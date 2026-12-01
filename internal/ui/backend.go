@@ -34,10 +34,26 @@ import (
 // window, which is not a thing to poll a port for every second.
 const backendRecheck = 30 * time.Second
 
+// backendVerdict and readyBackends are gfy's, seams so a test can hold a
+// probe in flight.
+var (
+	backendVerdict = gfy.BackendVerdict
+	readyBackends  = gfy.ReadyBackends
+)
+
 // checkBackend probes the configured backend off the main thread and shows or
 // hides the banner accordingly.
+//
+// A call while a probe is in flight is not dropped: the settings it was made
+// for may not be the ones that probe snapshotted, and a dead pin chosen during
+// those 200 ms–2 s would otherwise never be checked. It is remembered, and the
+// in-flight verdict is discarded for one more probe (landBackendVerdict).
 func (a *App) checkBackend() {
-	if a.backendBanner == nil || a.backendBusy {
+	if a.backendBanner == nil {
+		return
+	}
+	if a.backendBusy {
+		a.backendAgain = true
 		return
 	}
 	a.backendBusy = true
@@ -51,13 +67,26 @@ func (a *App) checkBackend() {
 		model = set.OpenCodeModelFor(eff)
 	}
 	go func() {
-		eff, ready, why := gfy.BackendVerdict(backend, model)
+		eff, ready, why := backendVerdict(backend, model)
 		var alts []gfy.BackendChoice
 		if !ready {
-			alts = gfy.ReadyBackends(eff, model)
+			alts = readyBackends(eff, model)
 		}
-		idle(func() { a.showBackendVerdict(eff, ready, why, alts) })
+		idle(func() { a.landBackendVerdict(eff, ready, why, alts) })
 	}()
+}
+
+// landBackendVerdict is a probe coming back. Main thread only. A check asked
+// for while it ran makes this verdict stale — it answers for settings that
+// may have moved since — so it is dropped and that check runs instead.
+func (a *App) landBackendVerdict(eff string, ready bool, why string, alts []gfy.BackendChoice) {
+	a.backendBusy = false
+	if a.backendAgain {
+		a.backendAgain = false
+		a.checkBackend()
+		return
+	}
+	a.showBackendVerdict(eff, ready, why, alts)
 }
 
 // showBackendVerdict paints the result. Main thread only.

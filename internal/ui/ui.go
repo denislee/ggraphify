@@ -117,6 +117,9 @@ type App struct {
 	// the banner is up.
 	backendAt   time.Time
 	backendBusy bool
+	// backendAgain is a check asked for while one was in flight: its verdict
+	// is discarded and the check re-run when it lands.
+	backendAgain bool
 
 	// vsplit is the horizontal splitter between the board+detail half and the
 	// bottom panel; dock is the panel itself. The panel is built whether or
