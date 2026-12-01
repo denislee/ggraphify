@@ -10,6 +10,10 @@ version: "2"
 
 linters:
   default: standard # errcheck, govet, ineffassign, staticcheck, unused
+  enable:
+    # A local named max, len or new shadows the builtin for the rest of its
+    # scope, and the next edit that reaches for the builtin gets the local.
+    - predeclared
   exclusions:
     rules:
       # Writes to an in-memory buffer. ringbuf.Buf, bytes.Buffer and

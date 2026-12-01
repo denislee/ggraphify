@@ -83,13 +83,13 @@ type Log struct {
 	cutGen uint64
 }
 
-// New returns a log retaining at most max entries. A non-positive max uses
+// New returns a log retaining at most limit entries. A non-positive limit uses
 // DefaultMax.
-func New(max int) *Log {
-	if max <= 0 {
-		max = DefaultMax
+func New(limit int) *Log {
+	if limit <= 0 {
+		limit = DefaultMax
 	}
-	return &Log{max: max}
+	return &Log{max: limit}
 }
 
 // Default is the log the whole application writes to. A package-level sink is
@@ -255,22 +255,22 @@ func (l *Log) Text() string { return l.TextFrom(Debug) }
 // TextFrom is the log from one level up, which is what the pane renders. The
 // hidden entries are still there — turning the pane's verbose switch on, or
 // copying, brings them back.
-func (l *Log) TextFrom(min Level) string {
-	s, _ := l.TextFromGen(min)
+func (l *Log) TextFrom(floor Level) string {
+	s, _ := l.TextFromGen(floor)
 	return s
 }
 
 // TextFromGen is TextFrom plus the generation it was rendered at, taken under
 // the same lock, for a caller that will continue with TextSince.
-func (l *Log) TextFromGen(min Level) (string, uint64) {
+func (l *Log) TextFromGen(floor Level) (string, uint64) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	var b strings.Builder
-	if l.dropped > 0 && min == Debug {
+	if l.dropped > 0 && floor == Debug {
 		fmt.Fprintf(&b, "… %d earlier entries elided …\n", l.dropped)
 	}
 	for _, e := range l.entries {
-		if e.Level < min {
+		if e.Level < floor {
 			continue
 		}
 		b.WriteString(e.String())
@@ -279,12 +279,12 @@ func (l *Log) TextFromGen(min Level) (string, uint64) {
 	return b.String(), l.gen
 }
 
-// TextSince is what TextFrom(min) has gained since generation after: the
+// TextSince is what TextFrom(floor) has gained since generation after: the
 // entries added since, rendered the same way, so a pane that drew TextFrom at
 // after can append them instead of re-formatting all ≤2,000 entries. ok is
 // false when that is not possible — an eviction or a Clear since after moved
 // the text's front — and the caller redraws with TextFrom.
-func (l *Log) TextSince(after uint64, min Level) (text string, gen uint64, ok bool) {
+func (l *Log) TextSince(after uint64, floor Level) (text string, gen uint64, ok bool) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	if after < l.cutGen || after > l.gen {
@@ -298,7 +298,7 @@ func (l *Log) TextSince(after uint64, min Level) (text string, gen uint64, ok bo
 	}
 	var b strings.Builder
 	for _, e := range l.entries[i:] {
-		if e.Level < min {
+		if e.Level < floor {
 			continue
 		}
 		b.WriteString(e.String())

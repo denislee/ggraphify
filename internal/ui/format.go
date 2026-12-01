@@ -424,16 +424,16 @@ func plural(n int, one, many string) string {
 // exactly there" is the shape of the bug this answers, and the names are what
 // tell you it is a 24 MB JSON and a credential directory rather than work
 // graphify has not done yet.
-func driftLines(g graphstate.Graph, max int) []string {
+func driftLines(g graphstate.Graph, limit int) []string {
 	var out []string
 	add := func(mark string, paths []string, total int) {
 		for _, p := range paths {
-			if len(out) >= max {
+			if len(out) >= limit {
 				return
 			}
 			out = append(out, mark+" "+p)
 		}
-		if total > len(paths) && len(out) < max {
+		if total > len(paths) && len(out) < limit {
 			out = append(out, fmt.Sprintf("%s … and %d more", mark, total-len(paths)))
 		}
 	}

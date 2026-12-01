@@ -299,7 +299,7 @@ func resetProxy(t *testing.T) {
 
 func resetCatalog(t *testing.T) {
 	t.Helper()
-	clear := func() {
+	wipe := func() {
 		catalogCache.Lock()
 		catalogCache.byPlan = nil
 		catalogCache.Unlock()
@@ -308,8 +308,8 @@ func resetCatalog(t *testing.T) {
 			return true
 		})
 	}
-	clear()
-	t.Cleanup(clear)
+	wipe()
+	t.Cleanup(wipe)
 }
 
 func TestTheBakedCatalogueCoversTheDefaultModel(t *testing.T) {
@@ -521,12 +521,12 @@ func TestOpenCodeLabelNamesThePriceAndTheWindow(t *testing.T) {
 // resetVerdicts drops the per-model probe cache between tests.
 func resetVerdicts(t *testing.T) {
 	t.Helper()
-	clear := func() {
+	wipe := func() {
 		openCodeVerdicts.Clear()
 		openCodeUnreachable.Clear()
 	}
-	clear()
-	t.Cleanup(clear)
+	wipe()
+	t.Cleanup(wipe)
 }
 
 func TestPreflightRefusesAModelTheGatewayWillNotAnswer(t *testing.T) {

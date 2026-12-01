@@ -934,9 +934,9 @@ func (d *dockPane) logActions() gtk.Widgetter {
 		d.renderLog(true)
 	})
 
-	clear := gtk.NewButtonWithLabel("Clear")
-	clear.AddCSSClass("flat")
-	clear.ConnectClicked(func() {
+	clearBtn := gtk.NewButtonWithLabel("Clear")
+	clearBtn.AddCSSClass("flat")
+	clearBtn.ConnectClicked(func() {
 		applog.Default.Clear()
 		applog.Infof("log cleared")
 		d.renderLog(true)
@@ -946,7 +946,7 @@ func (d *dockPane) logActions() gtk.Widgetter {
 	box.Append(verbose)
 	box.Append(follow)
 	box.Append(copyAll)
-	box.Append(clear)
+	box.Append(clearBtn)
 	return box
 }
 
