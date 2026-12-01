@@ -1280,20 +1280,31 @@ main.go                     flags, XDG dirs, GC tuning, single-instance lock
 cmd/ggraphify-scan/         headless: the board's rows as a table or JSON
 cmd/ggraphify-job/          headless: run one supervised job, stream to stdout
 internal/
-  applog/     the application's own bounded log, and the sink the standard logger writes to
-  discover/   find checkouts; branch and HEAD read straight out of .git, no subprocess;
-              and OutSpec, the one resolver for where a repository's graph lives
-  graphstate/ read graphify-out/: counters, labels, drift, freshness — plus its cache
-  board/      join the two into the rows the GUI renders, plus the folder groups
-  usage/      who read the indexes: Claude Code transcripts + graft's session counters,
-              rolled up per day and per repository, read incrementally
-  gfy/        the graphify CLI contract: argv builders, env composition, version probe
-  jobs/       the job queue: two lanes, process groups, streaming, cancel, history
-  ringbuf/    the bounded per-job log
-  store/      the sidecar under $XDG_DATA_HOME/ggraphify/
-  open/       xdg-open, $EDITOR in a terminal
-  webview/    dlopen'd WebKitGTK 6 binding (optional)
-  ui/         all GTK: board, detail, viz, query, jobs, settings, keys, help
+  applog/      the application's own bounded log, and the sink the standard logger writes to
+  discover/    find checkouts; branch and HEAD read straight out of .git, no subprocess;
+               and OutSpec, the one resolver for where a repository's graph lives
+  graphstate/  read graphify-out/: counters, labels, drift, freshness — plus its cache
+  graftstate/  the same for graft's index under graft/, without running graft
+  graftart/    the files graft writes into a checkout that graphify must not index
+  statecache/  the cache bookkeeping graphstate and graftstate share
+  board/       join them into the rows the GUI renders, plus the folder groups
+  globalgraph/ which checkouts are merged into ~/.graphify/global-graph.json
+  workspace/   graft's cross-repository federation (workspace.json)
+  knowledge/   publish ~/knowledge/index.json: where every repository's graph lives
+  usage/       who read the indexes: Claude Code transcripts + graft's session counters,
+               rolled up per day and per repository, read incrementally
+  gfy/         the graphify CLI contract: argv builders, env composition, version probe
+  heal/        "this graph is unhealthy" → the ordered graphify commands that fix it
+  autofix/     the loop that decides which repositories to repair on its own, and when to stop
+  jobs/        the job queue: three lanes (free, metered, local), process groups,
+               streaming, cancel, history
+  ringbuf/     the bounded per-job log
+  store/       the sidecar under $XDG_DATA_HOME/ggraphify/
+  fsutil/      shared filesystem helpers: atomic write, JSON skipper, stat records
+  doctor/      the invariants that keep the app, its graphs and the agents in agreement
+  open/        xdg-open, $EDITOR in a terminal
+  webview/     dlopen'd WebKitGTK 6 binding (optional)
+  ui/          all GTK: board, detail, viz, query, jobs, settings, keys, help
 ```
 
 Two rules hold this shape together, both inherited from `cc-docsboard` because they are
