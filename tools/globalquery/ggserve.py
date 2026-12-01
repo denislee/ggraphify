@@ -116,6 +116,20 @@ def _slim(attrs: dict, edge: bool) -> dict:
     return attrs
 
 
+def check_size(graph_path) -> None:
+    """Raise ValueError when graphify's size cap would refuse graph_path.
+
+    Called before the old graph is released, too: a file past the cap fails
+    every load, and finding that out only after dropping the good copy left
+    the service answering 503 with nothing to serve.
+    """
+    try:
+        from graphify.serve import check_graph_file_size_cap
+        check_graph_file_size_cap(Path(graph_path).resolve())
+    except ImportError:
+        pass
+
+
 def _load_lean(graph_path: str) -> nx.Graph:
     """Load a node-link graph as ONE undirected ``nx.Graph`` with ``_src``/``_tgt``.
 
@@ -128,11 +142,7 @@ def _load_lean(graph_path: str) -> nx.Graph:
 
     The JSON dict tree is released record by record while the graph is built.
     """
-    try:
-        from graphify.serve import check_graph_file_size_cap
-        check_graph_file_size_cap(Path(graph_path).resolve())
-    except ImportError:
-        pass
+    check_size(graph_path)
     with open(graph_path, "r", encoding="utf-8") as fh:
         data = json.load(fh)
     links = data.get("links")
@@ -279,6 +289,10 @@ class State:
         """
         with self.query_lock:
             self.G = None
+            # The released graph's key goes with it: kept, a file restored to
+            # that key after a failed reload compared equal and was never
+            # loaded again — 503 for good.
+            self.key = None
             self.ready = False
         _trim_memory()
 
@@ -334,6 +348,16 @@ def reloader_loop(state: State, poll: float, settle: float, stop=None) -> None:
         except OSError:
             continue
         if settled != key:
+            continue
+
+        # A file the size cap refuses can never load: keep serving the graph
+        # we have rather than releasing it for a load that is bound to fail.
+        try:
+            check_size(state.graph_path)
+        except ValueError as e:
+            failures = failures + 1 if settled == failed_key else 1
+            failed_key, failed_at = settled, time.monotonic()
+            print(f"ggserve: reload skipped, keeping the loaded graph: {e}", file=sys.stderr)
             continue
 
         # Release the old graph first: holding it while the new one parses is

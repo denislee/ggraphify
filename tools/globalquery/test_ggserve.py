@@ -475,6 +475,95 @@ class ExplainAuditTest(unittest.TestCase):
         self.assertEqual(state.stats.get("body"), "good-2")
         self.assertTrue(state.ready)
 
+    def _reloader(self, path, fake_load):
+        from unittest import mock
+        state = ggserve.State(path, "/nonexistent")
+        stop = threading.Event()
+        patches = [mock.patch.object(ggserve, "load", fake_load),
+                   mock.patch.object(ggserve, "_trim_memory", lambda: None)]
+        for p in patches:
+            p.start()
+            self.addCleanup(p.stop)
+        t = threading.Thread(target=ggserve.reloader_loop,
+                             args=(state, 0.01, 0.0, stop), daemon=True)
+        t.start()
+
+        def finish():
+            stop.set()
+            t.join(timeout=2)
+        self.addCleanup(finish)
+        deadline = time.time() + 2
+        while time.time() < deadline and not state.ready:
+            time.sleep(0.01)
+        self.assertTrue(state.ready)
+        return state
+
+    def test_oversize_reload_keeps_the_loaded_graph(self):
+        """W19: a file past graphify's size cap can never load, so the reload
+        must not release the good graph first."""
+        try:
+            from graphify.serve import check_graph_file_size_cap
+        except ImportError:
+            self.skipTest("graphify is not importable")
+        from unittest import mock
+        tmp = tempfile.TemporaryDirectory(prefix="ggserve-cap-")
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "g.json")
+        with open(path, "w") as fh:
+            fh.write("good")
+
+        def fake_load(gp, mp):  # the real load's cap check, then a stub graph
+            check_graph_file_size_cap(Path(gp).resolve())
+            with open(gp) as fh:
+                return object(), {"body": fh.read()}
+
+        env = mock.patch.dict(os.environ, {"GRAPHIFY_MAX_GRAPH_BYTES": "64"})
+        env.start()
+        self.addCleanup(env.stop)
+        state = self._reloader(path, fake_load)
+        with open(path, "w") as fh:
+            fh.write("x" * 200)
+        time.sleep(0.5)
+        self.assertTrue(state.ready, "an oversize file released the loaded graph")
+        self.assertEqual(state.stats.get("body"), "good")
+
+    def test_revert_to_the_loaded_key_after_a_failed_reload(self):
+        """W19: release() must forget the key, or a file restored to the key
+        of the graph it released (cp -p, mv back) is never loaded again."""
+        tmp = tempfile.TemporaryDirectory(prefix="ggserve-revert-")
+        self.addCleanup(tmp.cleanup)
+        path = os.path.join(tmp.name, "g.json")
+        with open(path, "w") as fh:
+            fh.write("good")
+        k1 = os.stat(path).st_mtime_ns
+
+        def fake_load(gp, mp):
+            with open(gp) as fh:
+                body = fh.read()
+            if body.startswith("bad"):
+                raise ValueError("corrupt")
+            return object(), {"body": body}
+
+        def replace(body, ns=None):  # atomically: the poller never sees a torn file
+            tmp_path = path + ".tmp"
+            with open(tmp_path, "w") as fh:
+                fh.write(body)
+            if ns is not None:
+                os.utime(tmp_path, ns=(ns, ns))
+            os.replace(tmp_path, path)
+
+        state = self._reloader(path, fake_load)
+        replace("bad!")  # same size, new mtime
+        deadline = time.time() + 2
+        while time.time() < deadline and state.ready:
+            time.sleep(0.01)
+        self.assertFalse(state.ready)
+        replace("good", k1)  # back to exactly the released key
+        deadline = time.time() + 2
+        while time.time() < deadline and not state.ready:
+            time.sleep(0.01)
+        self.assertTrue(state.ready, "a revert to the released key was never reloaded")
+
 
 if __name__ == "__main__":
     unittest.main()
