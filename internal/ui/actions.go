@@ -103,8 +103,15 @@ func (a *App) paramsFor(kind string, r board.Row) gfy.Params {
 	// it: with more than one job sharing this machine's model server, a chunk
 	// waits in the server's queue behind the other jobs' chunks, and the
 	// timeout has to cover the wait as well as the answer.
-	_, _, p.LocalLanes = a.runner.Lanes()
-	gfy.ApplyLocalSizing(&p)
+	//
+	// Only for a kind that talks to a model, as ggraphify-job gates it: sizing
+	// probes the local server, and an update, an export or a tooltip's argv
+	// (kind "") would otherwise pay a cold probe — up to ~2 s on the GTK
+	// thread, on the first hover — for flags its argv never carries.
+	if gfy.WeightOf(kind) != gfy.NoLLM {
+		_, _, p.LocalLanes = a.runner.Lanes()
+		gfy.ApplyLocalSizing(&p)
+	}
 	return p
 }
 
