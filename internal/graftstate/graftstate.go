@@ -594,15 +594,24 @@ func driftOf(repo string, fp map[string]print, i *Index) {
 		if fi.Size() == rec.size && !movedSince(fi.ModTime(), rec.mtime) {
 			continue
 		}
-		if hashed < maxHashed && rec.digest != "" {
-			hashed++
-			if sum, err := hashFile(abs); err == nil && sum == rec.digest {
-				continue // the stat moved, the bytes did not
-			} else if err != nil {
-				i.Unverified++
+		if rec.digest != "" {
+			// A file whose stat moved is hashed once per stat, not once per
+			// pass: after a branch switch with no graft run, every pass would
+			// otherwise re-hash the same 256 files.
+			sum, ok := memoDigest(abs, fi)
+			if !ok && hashed < maxHashed {
+				hashed++
+				var err error
+				if sum, err = hashFile(abs); err == nil {
+					rememberDigest(abs, fi, sum)
+					ok = true
+				}
 			}
-		} else if rec.digest != "" {
-			i.Unverified++
+			if !ok {
+				i.Unverified++
+			} else if sum == rec.digest {
+				continue // the stat moved, the bytes did not
+			}
 		}
 		changed = append(changed, rel)
 	}
@@ -618,7 +627,46 @@ func movedSince(mod time.Time, recorded float64) bool {
 	return float64(mod.UnixNano())/1e6 > recorded+float64(mtimeSlack/time.Millisecond)
 }
 
-func hashFile(path string) (string, error) {
+// digestMemo is (path, size, mtime) → sha256 for the files driftOf has had to
+// hash, as globalgraph.sourceHash keeps for graphs. maxDigestMemo bounds it:
+// past that it starts over rather than tracking an LRU for a cache that only
+// fills after a mass touch.
+var digestMemo struct {
+	sync.Mutex
+	m map[string]digestEntry
+}
+
+const maxDigestMemo = 16384
+
+type digestEntry struct {
+	size  int64
+	mtime time.Time
+	sum   string
+}
+
+func memoDigest(path string, fi os.FileInfo) (string, bool) {
+	digestMemo.Lock()
+	e, ok := digestMemo.m[path]
+	digestMemo.Unlock()
+	if !ok || e.size != fi.Size() || !e.mtime.Equal(fi.ModTime()) {
+		return "", false
+	}
+	return e.sum, true
+}
+
+// rememberDigest records sum against the stat taken BEFORE the hash, so a
+// write racing the hash leaves a stat that no longer matches.
+func rememberDigest(path string, fi os.FileInfo, sum string) {
+	digestMemo.Lock()
+	if digestMemo.m == nil || len(digestMemo.m) >= maxDigestMemo {
+		digestMemo.m = map[string]digestEntry{}
+	}
+	digestMemo.m[path] = digestEntry{size: fi.Size(), mtime: fi.ModTime(), sum: sum}
+	digestMemo.Unlock()
+}
+
+// hashFile is a variable so a test can count the hashes.
+var hashFile = func(path string) (string, error) {
 	f, err := os.Open(path)
 	if err != nil {
 		return "", err
