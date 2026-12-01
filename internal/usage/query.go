@@ -409,6 +409,15 @@ func (x *Index) Recents(repo string, n int) []Event {
 	return out
 }
 
+// Gen is the rollup's generation: it moves only when an Update changed
+// something a query could answer differently, so a caller that keyed its last
+// answer on it can skip asking again.
+func (x *Index) Gen() uint64 {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	return x.gen
+}
+
 // LastUpdate is when the rollup was last refreshed, and how many transcripts
 // that update had to open.
 func (x *Index) LastUpdate() (time.Time, int) {

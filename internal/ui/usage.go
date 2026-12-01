@@ -74,6 +74,7 @@ func (a *App) refreshUsage() {
 	for i := range a.rows {
 		repos = append(repos, a.rows[i].Path)
 	}
+	rowsGen := a.rowsGen
 	a.mu.RUnlock()
 	idx := a.usage
 	path := a.usagePath
@@ -95,7 +96,7 @@ func (a *App) refreshUsage() {
 				applog.Errorf("usage scan: %v", err)
 				return
 			}
-			a.publishUsage(repos)
+			a.publishUsage(repos, rowsGen)
 			if time.Since(a.usageSaved) > usageSaveEvery {
 				a.usageSaved = time.Now()
 				go func() {
@@ -122,8 +123,21 @@ func (a *App) refreshUsage() {
 // Three things are stale at once and each is told separately: the Used cell's
 // text, the Used ✕ filter — which selects on usage and would otherwise keep a
 // row it should now drop — and the usage sort key.
-func (a *App) publishUsage(repos []string) {
-	uses := a.usage.RepoUses(repos, usage.Window{Days: usageColumnDays})
+//
+// rowsGen is the board generation repos was read at. Together with the
+// rollup's generation and the day it keys the last publish: while all three
+// hold, the window cannot have moved, and RepoUses over every row (~380 KB a
+// call) plus a whole-board QueueDraw is work that would find nothing.
+func (a *App) publishUsage(repos []string, rowsGen uint64) {
+	key := usagePubKey{a.usage.Gen(), rowsGen, usage.DayKey(time.Now())}
+	if key == a.usagePub {
+		if a.onUsagePage() && a.usagePane != nil {
+			a.usagePane.reloadIfChanged()
+		}
+		return
+	}
+	a.usagePub = key
+	uses := usageRepoUses(a.usage, repos, usage.Window{Days: usageColumnDays})
 
 	a.mu.Lock()
 	changed := !sameUses(a.usageUses, uses)
@@ -295,10 +309,10 @@ func sparkline(series []int) string {
 	if len(series) == 0 {
 		return ""
 	}
-	max := 0
+	peak := 0
 	for _, v := range series {
-		if v > max {
-			max = v
+		if v > peak {
+			peak = v
 		}
 	}
 	var b strings.Builder
@@ -306,10 +320,10 @@ func sparkline(series []int) string {
 		switch {
 		case v <= 0:
 			b.WriteRune('·')
-		case max <= 1:
+		case peak <= 1:
 			b.WriteRune(usageSpark[len(usageSpark)-1])
 		default:
-			i := (v - 1) * (len(usageSpark) - 1) / max
+			i := (v - 1) * (len(usageSpark) - 1) / peak
 			b.WriteRune(usageSpark[i])
 		}
 	}
@@ -395,7 +409,38 @@ type usagePane struct {
 	// republishes every couple of seconds; rebuilding ~100 widgets when the
 	// rollup did not move is the C-heap churn reloadIfChanged exists to skip.
 	sig string
+	// key is what the queries behind sig were last run for, and sum the
+	// summary they returned. While it holds, the rollup cannot answer them
+	// differently, so render(false) does not ask: the queries and sig cost
+	// up to ~30 ms and ~700 KB on the GTK thread every 2 s with Watch on.
+	key usageRenderKey
+	sum usage.Summary
 }
+
+// usageRenderKey is everything the usage page's queries depend on: the
+// rollup's generation, the scope, the board's rows (the recommendations are
+// computed against them) and the day, which moves every window's edges.
+type usageRenderKey struct {
+	gen     uint64
+	days    int
+	repo    string
+	rowsGen uint64
+	day     string
+}
+
+// usageSummarize is the page's Summarize, a seam so a test can count it.
+var usageSummarize = (*usage.Index).Summarize
+
+// usagePubKey is what publishUsage last computed the board's window for: the
+// rollup's generation, the board's row generation and the day.
+type usagePubKey struct {
+	gen     uint64
+	rowsGen uint64
+	day     string
+}
+
+// usageRepoUses is publishUsage's RepoUses, a seam so a test can count it.
+var usageRepoUses = (*usage.Index).RepoUses
 
 // usageWindows are the windows the page offers. Seven days is the board
 // column's window, thirty is the habit, ninety is everything retained.
@@ -643,7 +688,14 @@ func (p *usagePane) render(force bool) {
 		return
 	}
 	repo := p.repo()
-	s := p.a.usage.Summarize(usage.Window{Days: p.days, Repo: repo})
+	key := usageRenderKey{p.a.usage.Gen(), p.days, repo, p.a.rowsGen, usage.DayKey(time.Now())}
+	if !force && key == p.key {
+		p.syncFixAll()
+		p.foot.SetText(p.footText(p.sum))
+		return
+	}
+	s := usageSummarize(p.a.usage, usage.Window{Days: p.days, Repo: repo})
+	p.key, p.sum = key, s
 	total, used := p.a.usage.SessionCount(usage.Window{Days: p.days, Repo: repo})
 	rolls := p.a.usage.SessionRolls(usage.Window{Days: p.days, Repo: repo}, usageSessions)
 	events := p.a.usage.Recents(repo, 14)

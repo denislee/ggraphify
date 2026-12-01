@@ -290,6 +290,7 @@ type App struct {
 	usage      *usage.Index
 	usagePath  string
 	usageUses  map[string]usage.RepoUse
+	usagePub   usagePubKey
 	usageBusy  bool
 	usageSaved time.Time
 	// The Usage view is a whole page of the window, not a pane inside the
