@@ -1,9 +1,14 @@
 package ui
 
 import (
+	"encoding/json"
+	"os"
+	"path/filepath"
 	"strings"
 	"testing"
 	"time"
+
+	"github.com/diamondburned/gotk4/pkg/gtk/v4"
 
 	"github.com/dns/ggraphify/internal/board"
 	"github.com/dns/ggraphify/internal/discover"
@@ -291,5 +296,94 @@ func TestCountOfNamesTheFilteredTotal(t *testing.T) {
 	}
 	if got := countOf(5, 12); got != "5 of 12" {
 		t.Errorf("countOf(5,12) = %q", got)
+	}
+}
+
+// gtkOrSkip initialises GTK for a test that builds real widgets.
+func gtkOrSkip(t *testing.T) {
+	t.Helper()
+	if os.Getenv("WAYLAND_DISPLAY") == "" && os.Getenv("DISPLAY") == "" {
+		t.Skip("no display")
+	}
+	if !gtk.InitCheck() {
+		t.Skip("gtk will not initialise here")
+	}
+}
+
+// builtGlobalPane is the Global page over rows, with $HOME pointed at a
+// temporary directory holding a manifest with the given tags as members.
+func builtGlobalPane(t *testing.T, rows []board.Row, tags ...string) *globalPane {
+	t.Helper()
+	home := t.TempDir()
+	t.Setenv("HOME", home)
+	if len(tags) > 0 {
+		repos := map[string]any{}
+		for _, tag := range tags {
+			src := filepath.Join(home, tag+".json")
+			if err := os.WriteFile(src, []byte("{}"), 0o644); err != nil {
+				t.Fatal(err)
+			}
+			repos[tag] = map[string]any{"source_path": src, "node_count": 1}
+		}
+		b, _ := json.Marshal(map[string]any{"repos": repos})
+		if err := os.MkdirAll(filepath.Join(home, globalgraph.DirName), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(globalgraph.ManifestPath(), b, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	a := &App{rows: rows}
+	p := a.newGlobalPane()
+	p.reload()
+	return p
+}
+
+// W4: a tick made by hand reaches the buttons at once. The handlers used to
+// write only the map, so Add stayed insensitive until the next scan rebuilt
+// the page — and that rebuild then lost the scroll position.
+func TestGlobalPaneManualTickArmsTheButtons(t *testing.T) {
+	gtkOrSkip(t)
+	p := builtGlobalPane(t, []board.Row{boardRow("/home/dns/git", "", "charge", 10)})
+	if p.addBtn.Sensitive() {
+		t.Fatal("Add is armed with nothing ticked")
+	}
+	p.candRows[0].check.SetActive(true)
+	if !p.addBtn.Sensitive() || p.addBtn.Label() != "Add (1)" {
+		t.Errorf("after one tick: sensitive=%v label=%q, want true and \"Add (1)\"",
+			p.addBtn.Sensitive(), p.addBtn.Label())
+	}
+}
+
+// W14: a filter keystroke re-filters the rows already built. It used to
+// re-gather the model — a stat per member — and rebuild every widget on
+// both lists.
+func TestGlobalPaneFilterKeystrokeRebuildsNothing(t *testing.T) {
+	gtkOrSkip(t)
+	rows := []board.Row{
+		boardRow("/home/dns/git", "", "charge", 10),
+		boardRow("/home/dns/git", "", "ledger", 10),
+	}
+	p := builtGlobalPane(t, rows, "alpha", "beta")
+
+	stats := 0
+	orig := globalStat
+	globalStat = func(name string) (os.FileInfo, error) { stats++; return orig(name) }
+	t.Cleanup(func() { globalStat = orig })
+
+	firstMem, firstCand := p.memRows[0].box, p.candRows[0].box
+	p.setQuery("charg")
+	p.setQuery("charge")
+	if stats != 0 {
+		t.Errorf("two keystrokes made %d stats, want 0", stats)
+	}
+	if p.memRows[0].box != firstMem || p.candRows[0].box != firstCand {
+		t.Fatal("a keystroke rebuilt the rows")
+	}
+	if !p.candRows[0].box.Visible() || p.candRows[1].box.Visible() {
+		t.Error("the filter did not narrow the candidates to the match")
+	}
+	if p.memRows[0].box.Visible() {
+		t.Error("a member that does not match is still shown")
 	}
 }

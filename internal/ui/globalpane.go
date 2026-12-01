@@ -81,7 +81,40 @@ type globalPane struct {
 	// sig is what the lists were last built from, so a board tick that
 	// changed nothing on this page does not throw away a scroll position.
 	sig string
+
+	// The model the lists were last built from, and the rows built for it.
+	// A filter keystroke or a tick only re-filters and re-counts these: the
+	// model costs a stat per member and the rows ~2,000 GObjects, and neither
+	// changes until a scan or a job lands (reload, reloadIfChanged).
+	mem       []globalMember
+	cand      []board.Row
+	candHay   []string
+	ungraphed []board.Row
+	ungrHay   []string
+	memRows   []globalListRow
+	// candRows is built lazily, index for index with cand: only what the
+	// filters list (up to globalListMax) ever gets widgets.
+	candRows []*globalListRow
+
+	// The notes under each list, re-worded on every filter change.
+	memEmpty, memOff            *gtk.Label
+	candMore, candEmpty, candNo *gtk.Label
+
+	// tickGuard is set while a bulk tick writes the check buttons, so their
+	// toggled handlers do not recount the buttons once per row.
+	tickGuard bool
 }
+
+// globalListRow is one built line of either list: the row itself, and its
+// check button so a bulk tick can be shown without a rebuild.
+type globalListRow struct {
+	box   *gtk.Box
+	check *gtk.CheckButton
+}
+
+// globalStat is os.Stat, as the model calls it per member — a seam so a test
+// can count what a filter change costs.
+var globalStat = os.Stat
 
 // globalListMax bounds how many candidate rows are built at once. The board
 // here runs to ~300 checkouts and every row is a handful of widgets; past
@@ -116,11 +149,7 @@ func (a *App) newGlobalPane() *globalPane {
 	p.search = gtk.NewSearchEntry()
 	p.search.SetPlaceholderText("Filter both lists")
 	p.search.SetHExpand(true)
-	p.search.ConnectSearchChanged(func() {
-		p.query = strings.ToLower(strings.TrimSpace(p.search.Text()))
-		p.sig = "" // the filter is part of what the lists are built from
-		p.reload()
-	})
+	p.search.ConnectSearchChanged(func() { p.setQuery(p.search.Text()) })
 
 	p.folders = gtk.NewDropDownFromStrings([]string{groupAllLabel})
 	p.folders.SetListFactory(&wideTextFactory(nil).ListItemFactory)
@@ -301,6 +330,9 @@ type globalMember struct {
 	missing bool
 	// stale is the same verdict the board column renders.
 	stale bool
+	// hay is what the text filter searches, lower-cased once per model
+	// rather than once per row per keystroke.
+	hay string
 }
 
 // globalModel is everything both lists are built from, gathered once and
@@ -327,10 +359,11 @@ func (p *globalPane) model() (members []globalMember, candidates, ungraphed []bo
 			mem.stale = r.Global.Stale
 		}
 		if e.Source != "" {
-			if _, err := os.Stat(e.Source); err != nil {
+			if _, err := globalStat(e.Source); err != nil {
 				mem.missing = true
 			}
 		}
+		mem.hay = memberHay(mem)
 		members = append(members, mem)
 	}
 
@@ -356,16 +389,41 @@ func (p *globalPane) model() (members []globalMember, candidates, ungraphed []bo
 	return members, candidates, ungraphed
 }
 
-func (p *globalPane) matches(fields ...string) bool {
-	if p.query == "" {
-		return true
+// matches is the text filter over a haystack built by hay: p.query is already
+// lower-cased, and the NUL between fields keeps a query from matching across
+// two of them.
+func (p *globalPane) matches(hay string) bool {
+	return p.query == "" || strings.Contains(hay, p.query)
+}
+
+// hay is the lower-cased fields a row is searched on, joined once.
+func hay(fields ...string) string {
+	return strings.ToLower(strings.Join(fields, "\x00"))
+}
+
+// memberHay is what a member is matched on: its tag and its source path as
+// well as its repository, because those are what the list actually shows —
+// and for an entry with no repository on this board they are all there is.
+func memberHay(m globalMember) string {
+	name := ""
+	if m.row != nil {
+		name = m.row.Name
 	}
-	for _, f := range fields {
-		if strings.Contains(strings.ToLower(f), p.query) {
-			return true
-		}
+	return hay(m.entry.Tag, m.entry.Source, name)
+}
+
+// rowHay is what a repository row is matched on.
+func rowHay(r board.Row) string {
+	return hay(r.Name, r.Path, board.GroupOf(r))
+}
+
+// rowHays is rowHay over a list, index for index.
+func rowHays(rows []board.Row) []string {
+	out := make([]string, len(rows))
+	for i := range rows {
+		out[i] = rowHay(rows[i])
 	}
-	return false
+	return out
 }
 
 // inFolder is the folder filter, asked of a board row.
@@ -383,24 +441,33 @@ func (p *globalPane) inFolder(r *board.Row) bool {
 	return board.InGroup(*r, p.folder)
 }
 
-// showMember is both filters, for a member row. A member is matched on its
-// tag and its source path as well as on its repository, because those are
-// what the list actually shows — and for an entry with no repository on this
-// board they are all there is.
+// showMember is both filters, for a member row (see memberHay).
 func (p *globalPane) showMember(m globalMember) bool {
 	if !p.inFolder(m.row) {
 		return false
 	}
-	name := ""
-	if m.row != nil {
-		name = m.row.Name
+	h := m.hay
+	if h == "" {
+		h = memberHay(m)
 	}
-	return p.matches(m.entry.Tag, m.entry.Source, name)
+	return p.matches(h)
 }
 
-// showRow is both filters, for a repository row.
+// showRow is both filters, for a repository row whose haystack is not cached.
 func (p *globalPane) showRow(r board.Row) bool {
-	return p.inFolder(&r) && p.matches(r.Name, r.Path, board.GroupOf(r))
+	return p.showRowHay(&r, rowHay(r))
+}
+
+// showRowHay is showRow over a precomputed haystack.
+func (p *globalPane) showRowHay(r *board.Row, h string) bool {
+	return p.inFolder(r) && p.matches(h)
+}
+
+// setQuery is the text filter changing. It re-filters the rows already
+// built: what they are built from has not moved.
+func (p *globalPane) setQuery(text string) {
+	p.query = strings.ToLower(strings.TrimSpace(text))
+	p.applyFilter()
 }
 
 // setFolder narrows both lists to one folder, or to all of them when path is
@@ -411,8 +478,7 @@ func (p *globalPane) setFolder(path string) {
 		return
 	}
 	p.folder = path
-	p.sig = ""
-	p.reload()
+	p.applyFilter()
 }
 
 // cycleFolder is what F does on this page: step through the folders, ending
@@ -490,14 +556,12 @@ func (p *globalPane) reloadIfChanged() {
 	p.reloadWith(members, candidates, ungraphed)
 }
 
-// signature is the cheap identity of what the lists show — including both
-// filters, since the same model under a different folder is a different page.
+// signature is the cheap identity of the model the lists are built from. The
+// filters and the ticks are not in it: they no longer rebuild anything, they
+// only re-filter and re-count the rows already built (applyFilter,
+// syncActionCounts).
 func (p *globalPane) signature(members []globalMember, candidates, ungraphed []board.Row) string {
 	var b strings.Builder
-	b.WriteString(p.query)
-	b.WriteByte('@')
-	b.WriteString(p.folder)
-	b.WriteByte('|')
 	for _, m := range members {
 		b.WriteString(m.entry.Tag)
 		b.WriteString(m.entry.Hash)
@@ -515,10 +579,6 @@ func (p *globalPane) signature(members []globalMember, candidates, ungraphed []b
 		b.WriteByte(',')
 	}
 	fmt.Fprintf(&b, "|%d", len(ungraphed))
-	// The ticks are on the buttons, so they are part of what this page looks
-	// like: without them a tick made between two scans would not repaint the
-	// count until something else moved.
-	fmt.Fprintf(&b, "|%d:%d", len(p.ticked(members)), len(p.tickedRows(candidates)))
 	return b.String()
 }
 
@@ -531,10 +591,13 @@ func (p *globalPane) reload() {
 	p.reloadWith(members, candidates, ungraphed)
 }
 
-// reloadWith is reload over a model the caller already built.
+// reloadWith is reload over a model the caller already built. It keeps the
+// model and builds the rows for it; which of them show is applyFilter's.
 func (p *globalPane) reloadWith(members []globalMember, candidates, ungraphed []board.Row) {
 	m := p.a.globals.Load()
 	p.sig = p.signature(members, candidates, ungraphed)
+	p.mem, p.cand, p.ungraphed = members, candidates, ungraphed
+	p.candHay, p.ungrHay = rowHays(candidates), rowHays(ungraphed)
 
 	p.head.SetText("Global graph")
 
@@ -571,80 +634,132 @@ func (p *globalPane) reloadWith(members []globalMember, candidates, ungraphed []
 	p.tiles.Append(tile(fmt.Sprintf("%d", stale), "re-extracted since", staleTileClass(stale)))
 	p.tiles.Append(tile(board.Bytes(size), "on disk", ""))
 
-	// The members list.
+	// Every member gets a row; the candidates get theirs as they are first
+	// listed (applyFilter). The notes go last and stay last.
 	clearChildren(p.members)
+	p.memRows = make([]globalListRow, len(members))
+	for i, mem := range members {
+		p.memRows[i] = p.memberRow(mem)
+		p.members.Append(p.memRows[i].box)
+	}
+	p.memEmpty, p.memOff = dimLabel(""), dimLabel("")
+	p.members.Append(p.memEmpty)
+	p.members.Append(p.memOff)
+
+	clearChildren(p.candidates)
+	p.candRows = make([]*globalListRow, len(candidates))
+	p.candMore, p.candEmpty, p.candNo = dimLabel(""), dimLabel(""), dimLabel("")
+	p.candidates.Append(p.candMore)
+	p.candidates.Append(p.candEmpty)
+	p.candidates.Append(p.candNo)
+
+	p.applyFilter()
+}
+
+// applyFilter shows the rows both filters admit, words the notes and headings
+// to match, and recounts the buttons. It builds nothing but the candidate
+// rows listed for the first time, so a keystroke in the filter box costs a
+// pass over the model already held rather than a model and ~2,000 widgets.
+func (p *globalPane) applyFilter() {
+	if p.members == nil || p.memEmpty == nil {
+		return
+	}
+	members, candidates := p.mem, p.cand
+
 	shown, offBoard := 0, 0
-	for _, mem := range members {
-		if !p.showMember(mem) {
-			if p.folder != "" && mem.row == nil {
-				// Hidden by the folder filter and unplaceable by it. Counted
-				// rather than dropped silently: these are the entries most
-				// worth removing, and a filter that made them invisible
-				// without saying so would hide exactly the wrong list.
-				offBoard++
-			}
-			continue
+	for i, mem := range members {
+		vis := p.showMember(mem)
+		p.memRows[i].box.SetVisible(vis)
+		if vis {
+			shown++
+		} else if p.folder != "" && mem.row == nil {
+			// Hidden by the folder filter and unplaceable by it. Counted
+			// rather than dropped silently: these are the entries most
+			// worth removing, and a filter that made them invisible
+			// without saying so would hide exactly the wrong list.
+			offBoard++
 		}
-		shown++
-		p.members.Append(p.memberRow(mem))
 	}
+	setNote(p.memEmpty, "")
 	if len(members) == 0 {
-		p.members.Append(dimLabel("Nothing has been added to the global graph yet."))
+		setNote(p.memEmpty, "Nothing has been added to the global graph yet.")
 	} else if shown == 0 {
-		p.members.Append(dimLabel("No member matches the filter."))
+		setNote(p.memEmpty, "No member matches the filter.")
 	}
+	setNote(p.memOff, "")
 	if offBoard > 0 {
-		p.members.Append(dimLabel(fmt.Sprintf(
+		setNote(p.memOff, fmt.Sprintf(
 			"%s in the global graph %s to no checkout on this board, so no folder can hold %s — "+
 				"switch to “%s” to see and remove %s.",
 			plural(offBoard, "member", "members"),
 			map[bool]string{true: "belongs", false: "belong"}[offBoard == 1],
 			map[bool]string{true: "it", false: "them"}[offBoard == 1],
 			groupAllLabel,
-			map[bool]string{true: "it", false: "them"}[offBoard == 1])))
+			map[bool]string{true: "it", false: "them"}[offBoard == 1]))
 	}
 	p.memHead.SetText("In the global graph — " + countOf(shown, len(members)))
 
-	// The candidates list.
-	clearChildren(p.candidates)
 	listed, matched := 0, 0
+	// last is the most recent candidate row that exists, so one built now
+	// lands in list order however the filters have moved since.
+	var last gtk.Widgetter
 	for i := range candidates {
-		r := candidates[i]
-		if !p.showRow(r) {
-			continue
+		vis := p.showRowHay(&candidates[i], p.candHay[i])
+		if vis {
+			matched++
+			vis = listed < globalListMax
 		}
-		matched++
-		if listed >= globalListMax {
-			continue
+		if vis {
+			listed++
+			if p.candRows[i] == nil {
+				r := p.candidateRow(candidates[i])
+				p.candRows[i] = &r
+				if last == nil {
+					p.candidates.Prepend(r.box)
+				} else {
+					p.candidates.InsertChildAfter(r.box, last)
+				}
+			}
 		}
-		listed++
-		p.candidates.Append(p.candidateRow(r))
+		if cr := p.candRows[i]; cr != nil {
+			cr.box.SetVisible(vis)
+			last = cr.box
+		}
 	}
+	setNote(p.candMore, "")
 	if matched > listed {
-		p.candidates.Append(dimLabel(fmt.Sprintf(
+		setNote(p.candMore, fmt.Sprintf(
 			"…and %d more. Narrow by folder or type in the filter box — “All” ticks only what is listed.",
-			matched-listed)))
+			matched-listed))
 	}
+	setNote(p.candEmpty, "")
 	if len(candidates) == 0 {
-		p.candidates.Append(dimLabel("Every repository on the board with a graph is already in the global graph."))
+		setNote(p.candEmpty, "Every repository on the board with a graph is already in the global graph.")
 	} else if matched == 0 {
-		p.candidates.Append(dimLabel("No repository matches the filter."))
+		setNote(p.candEmpty, "No repository matches the filter.")
 	}
 	var noGraph int
-	for _, r := range ungraphed {
-		if p.showRow(r) {
+	for i := range p.ungraphed {
+		if p.showRowHay(&p.ungraphed[i], p.ungrHay[i]) {
 			noGraph++
 		}
 	}
+	setNote(p.candNo, "")
 	if noGraph > 0 {
-		p.candidates.Append(dimLabel(fmt.Sprintf(
+		setNote(p.candNo, fmt.Sprintf(
 			"%s no graph to merge — extract or update %s first.",
 			plural(noGraph, "repository here has", "repositories here have"),
-			map[bool]string{true: "it", false: "them"}[noGraph == 1])))
+			map[bool]string{true: "it", false: "them"}[noGraph == 1]))
 	}
 	p.candHead.SetText("On the board, not in it — " + countOf(matched, len(candidates)))
 
 	p.syncActionCounts(members, candidates)
+}
+
+// setNote words a note label, hiding it when there is nothing to say.
+func setNote(l *gtk.Label, s string) {
+	l.SetText(s)
+	l.SetVisible(s != "")
 }
 
 // staleTileClass paints the stale count as a warning only when it is not zero:
@@ -657,13 +772,16 @@ func staleTileClass(n int) string {
 }
 
 // memberRow is one line of the members list.
-func (p *globalPane) memberRow(m globalMember) gtk.Widgetter {
+func (p *globalPane) memberRow(m globalMember) globalListRow {
 	tag := m.entry.Tag
 
 	check := gtk.NewCheckButton()
 	check.SetActive(p.checkedTags[tag])
 	check.SetVAlign(gtk.AlignCenter)
-	check.ConnectToggled(func() { p.checkedTags[tag] = check.Active() })
+	check.ConnectToggled(func() {
+		p.checkedTags[tag] = check.Active()
+		p.ticksMoved()
+	})
 
 	title := gtk.NewLabel(tag)
 	title.SetXAlign(0)
@@ -727,17 +845,20 @@ func (p *globalPane) memberRow(m globalMember) gtk.Widgetter {
 	rm.ConnectClicked(func() { p.removeTags([]string{tag}) })
 	row.Append(rm)
 
-	return row
+	return globalListRow{box: row, check: check}
 }
 
 // candidateRow is one line of the "not in it" list.
-func (p *globalPane) candidateRow(r board.Row) gtk.Widgetter {
+func (p *globalPane) candidateRow(r board.Row) globalListRow {
 	path := r.Path
 
 	check := gtk.NewCheckButton()
 	check.SetActive(p.checkedPaths[path])
 	check.SetVAlign(gtk.AlignCenter)
-	check.ConnectToggled(func() { p.checkedPaths[path] = check.Active() })
+	check.ConnectToggled(func() {
+		p.checkedPaths[path] = check.Active()
+		p.ticksMoved()
+	})
 
 	title := gtk.NewLabel(r.Name)
 	title.SetXAlign(0)
@@ -770,7 +891,7 @@ func (p *globalPane) candidateRow(r board.Row) gtk.Widgetter {
 	box.Append(text)
 	box.Append(facts)
 	box.Append(add)
-	return box
+	return globalListRow{box: box, check: check}
 }
 
 // --- what the buttons do ------------------------------------------------------
@@ -779,47 +900,69 @@ func (p *globalPane) candidateRow(r board.Row) gtk.Widgetter {
 // Only what is listed: "All" reaching a folder that is not on screen is how a
 // narrowed list becomes a batch nobody meant to assemble.
 func (p *globalPane) checkAllMembers(on bool) {
-	members, _, _ := p.model()
-	for _, m := range members {
+	for _, m := range p.mem {
 		if !p.showMember(m) {
 			continue
 		}
 		p.checkedTags[m.entry.Tag] = on
 	}
-	p.sig = ""
-	p.reload()
+	p.syncTicks()
 }
 
 // checkStaleMembers ticks the members worth re-adding, within the filters:
 // "every stale repository in ~/git/nova" is the whole point of having the
 // folder dropdown on this page.
 func (p *globalPane) checkStaleMembers() {
-	members, _, _ := p.model()
-	for _, m := range members {
+	for _, m := range p.mem {
 		if !p.showMember(m) {
 			continue
 		}
 		p.checkedTags[m.entry.Tag] = m.stale
 	}
-	p.sig = ""
-	p.reload()
+	p.syncTicks()
 }
 
 func (p *globalPane) checkAllCandidates(on bool) {
-	_, candidates, _ := p.model()
 	listed := 0
-	for _, r := range candidates {
-		if !p.showRow(r) {
+	for i := range p.cand {
+		if !p.showRowHay(&p.cand[i], p.candHay[i]) {
 			continue
 		}
 		if listed >= globalListMax {
 			break
 		}
 		listed++
-		p.checkedPaths[r.Path] = on
+		p.checkedPaths[p.cand[i].Path] = on
 	}
-	p.sig = ""
-	p.reload()
+	p.syncTicks()
+}
+
+// ticksMoved is a check button's toggled handler past the map write: the
+// buttons' counts and sensitivity follow the tick at once, not on the next
+// scan that happens to rebuild the page.
+func (p *globalPane) ticksMoved() {
+	if p.tickGuard {
+		return
+	}
+	p.syncActionCounts(p.mem, p.cand)
+}
+
+// syncTicks puts every built check button on what the maps say, after a bulk
+// tick wrote them, and recounts the buttons once.
+func (p *globalPane) syncTicks() {
+	p.tickGuard = true
+	for i, m := range p.mem {
+		if i < len(p.memRows) {
+			p.memRows[i].check.SetActive(p.checkedTags[m.entry.Tag])
+		}
+	}
+	for i, r := range p.candRows {
+		if r != nil {
+			r.check.SetActive(p.checkedPaths[p.cand[i].Path])
+		}
+	}
+	p.tickGuard = false
+	p.syncActionCounts(p.mem, p.cand)
 }
 
 // syncActionCounts writes the ticked count onto each button and dims the ones
@@ -871,8 +1014,8 @@ func countOf(shown, total int) string {
 
 // ticked filters a member list to what is checked, and tickedRows does the
 // same for repository rows. They take the list rather than fetching it so one
-// repaint gathers the model once: reload, its signature and the button counts
-// are all asking about the same slice.
+// repaint gathers the model once: the lists and the button counts are all
+// asking about the same slice.
 func (p *globalPane) ticked(members []globalMember) []globalMember {
 	var out []globalMember
 	for _, m := range members {
@@ -983,6 +1126,7 @@ func (p *globalPane) removeTags(tags []string) {
 			for _, tag := range tags {
 				delete(p.checkedTags, tag)
 			}
+			p.syncTicks()
 			p.a.submitGlobalChain(steps, gfy.Title("global-remove"))
 		})
 }
