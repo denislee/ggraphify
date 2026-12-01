@@ -427,35 +427,7 @@ func (a *App) settingsJobs() *adw.PreferencesPage {
 	backend.SetFactory(&valueFactory().ListItemFactory)
 	names := make([]string, len(gfy.Backends))
 	for i, b := range gfy.Backends {
-		switch b {
-		case "":
-			names[i] = "auto-detect"
-			if eff := gfy.EffectiveBackend(""); eff != "" {
-				names[i] += " (→ " + eff + ")"
-			}
-		case gfy.ClaudeCLIBackend:
-			names[i] = b + " (Claude Code on this machine, no API key)"
-		case gfy.OllamaBackend:
-			names[i] = b + " (a model on this machine — free, slow, no API key)"
-		case gfy.OpenCodeBackend:
-			names[i] = b + " (OpenCode Go — a $10/month subscription, " + gfy.OpenCodeKeyVar + ")"
-		case gfy.OpenCodeZenBackend:
-			// Named as its own bill rather than as a mode of the line above:
-			// same key, different endpoint, pay-as-you-go — and the only one
-			// of the two that serves models at no charge at all.
-			names[i] = b + " (OpenCode Zen — pay-as-you-go on the same " + gfy.OpenCodeKeyVar +
-				", including its free models)"
-		case gfy.OllamaCloudBackend:
-			names[i] = b + " (Ollama Cloud — hosted models, metered on " + gfy.OllamaCloudKeyVar + ")"
-		default:
-			names[i] = b
-			// openai is the OpenAI API until OPENAI_BASE_URL says otherwise,
-			// at which point it is whatever local server that names. Saying so
-			// here is the only place a user would find out.
-			if gfy.IsLocalBackend(b) {
-				names[i] = b + " (→ " + gfy.LocalBaseURL(b) + ", local and free)"
-			}
-		}
+		names[i] = backendLabel(b)
 	}
 	backend.SetModel(gtk.NewStringList(names))
 	for i, b := range gfy.Backends {
@@ -1319,8 +1291,7 @@ func (a *App) autoFixLocalSubtitle() string {
 	set := a.opts.Store.Settings()
 	pin, _ := set.BackendFor(gfy.Heavy)
 	eff := gfy.EffectiveBackend(pin)
-	backend, preferred := autoFixLocalPin(set)
-	model, ok, why := gfy.AutoLocalModel(backend, preferred)
+	backend, model, ok, why := autoFixLocalRun(set)
 	if !ok {
 		return lead + "Right now there is none: " + why +
 			" Until there is, the loop runs the free steps only and leaves the rest undone."
@@ -1353,4 +1324,39 @@ func scaleIndex(v float64) int {
 		}
 	}
 	return best
+}
+
+// backendLabel names a backend for a dropdown: its name plus the parenthesis
+// that says what choosing it costs. Blank and gfy.AutoBackend are both
+// auto-detect, named with where it currently lands. The Backend picker and
+// every pin row share it, so the two cannot drift on what a plan costs.
+func backendLabel(b string) string {
+	switch b {
+	case "", gfy.AutoBackend:
+		if eff := gfy.EffectiveBackend(""); eff != "" {
+			return "auto-detect (→ " + eff + ")"
+		}
+		return "auto-detect"
+	case gfy.ClaudeCLIBackend:
+		return b + " (Claude Code on this machine, no API key)"
+	case gfy.OllamaBackend:
+		return b + " (a model on this machine — free, slow, no API key)"
+	case gfy.OpenCodeBackend:
+		return b + " (OpenCode Go — a $10/month subscription, " + gfy.OpenCodeKeyVar + ")"
+	case gfy.OpenCodeZenBackend:
+		// Named as its own bill rather than as a mode of the line above:
+		// same key, different endpoint, pay-as-you-go — and the only one
+		// of the two that serves models at no charge at all.
+		return b + " (OpenCode Zen — pay-as-you-go on the same " + gfy.OpenCodeKeyVar +
+			", including its free models)"
+	case gfy.OllamaCloudBackend:
+		return b + " (Ollama Cloud — hosted models, metered on " + gfy.OllamaCloudKeyVar + ")"
+	}
+	// openai is the OpenAI API until OPENAI_BASE_URL says otherwise, at which
+	// point it is whatever local server that names. Saying so here is the
+	// only place a user would find out.
+	if gfy.IsLocalBackend(b) {
+		return b + " (→ " + gfy.LocalBaseURL(b) + ", local and free)"
+	}
+	return b
 }

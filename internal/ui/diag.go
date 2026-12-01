@@ -293,8 +293,7 @@ func (a *App) describeAutoFix(set store.Settings) string {
 	case !set.AutoFixLocal():
 		s += "; local model off"
 	default:
-		backend, preferred := autoFixLocalPin(set)
-		if m, ok, why := gfy.AutoLocalModel(backend, preferred); ok {
+		if backend, m, ok, why := autoFixLocalRun(set); ok {
 			s += "; LLM steps on " + backend + "/" + m
 		} else {
 			s += "; no local model (" + why + ")"

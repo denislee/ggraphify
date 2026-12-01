@@ -1,6 +1,10 @@
 package ui
 
 import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"os"
 	"strings"
 	"testing"
 
@@ -14,20 +18,68 @@ import (
 // Backend is an OpenCode plan with an ollama tag left in Model, and whose Heavy
 // pin is a local server, used to fall back to ollama with the stale tag; the
 // Heavy pin and its own model are what the user chose for extractions.
-func TestAutoFixLocalPinFollowsHeavyWork(t *testing.T) {
+func TestAutoFixLocalRunFollowsHeavyWork(t *testing.T) {
+	t.Setenv(gfy.OllamaHostVar, "")
+	if err := os.Unsetenv(gfy.OllamaHostVar); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(gfy.OllamaBaseURLVar, fakeModelServer(t, "qwen2.5-coder:7b", "qwen3:14b")+"/v1")
+	gfy.InvalidateLocalProbe()
+	t.Cleanup(gfy.InvalidateLocalProbe)
+
 	set := store.Defaults()
 	set.Backend, set.Model = gfy.OpenCodeBackend, "qwen2.5-coder:7b"
 	set.HeavyBackend, set.HeavyModel = gfy.OllamaBackend, "qwen3:14b"
-	if b, m := autoFixLocalPin(set); b != gfy.OllamaBackend || m != "qwen3:14b" {
-		t.Fatalf("local Heavy pin: got %s/%s, want ollama/qwen3:14b", b, m)
+	if b, m, ok, why := autoFixLocalRun(set); !ok || b != gfy.OllamaBackend || m != "qwen3:14b" {
+		t.Fatalf("local Heavy pin: got %s/%s ok=%v (%s), want ollama/qwen3:14b", b, m, ok, why)
 	}
 
 	// A billed Heavy pin: its model is not an ollama id, so the fallback asks
-	// the server for its own default.
+	// the server for its own default rather than for "opus".
 	set.HeavyBackend, set.HeavyModel = gfy.ClaudeCLIBackend, "opus"
-	if b, m := autoFixLocalPin(set); b != gfy.OllamaBackend || m != "" {
-		t.Fatalf("billed Heavy pin: got %s/%s, want ollama with no model", b, m)
+	if b, m, ok, why := autoFixLocalRun(set); !ok || b != gfy.OllamaBackend || m == "opus" || m == "" {
+		t.Fatalf("billed Heavy pin: got %s/%s ok=%v (%s), want ollama with a served model", b, m, ok, why)
 	}
+}
+
+// fakeModelServer answers the OpenAI-compatible model list, and ollama's
+// native tags and ps with nothing loaded, for the given models.
+func fakeModelServer(t *testing.T, models ...string) string {
+	t.Helper()
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		type entry struct {
+			ID    string `json:"id,omitempty"`
+			Name  string `json:"name,omitempty"`
+			Model string `json:"model,omitempty"`
+		}
+		w.Header().Set("Content-Type", "application/json")
+		switch r.URL.Path {
+		case "/v1/models":
+			var data []entry
+			for _, m := range models {
+				data = append(data, entry{ID: m})
+			}
+			_ = json.NewEncoder(w).Encode(struct {
+				Data []entry `json:"data"`
+			}{data})
+		case "/api/tags":
+			var ms []entry
+			for _, m := range models {
+				ms = append(ms, entry{Name: m, Model: m})
+			}
+			_ = json.NewEncoder(w).Encode(struct {
+				Models []entry `json:"models"`
+			}{ms})
+		case "/api/ps":
+			_ = json.NewEncoder(w).Encode(struct {
+				Models []entry `json:"models"`
+			}{})
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	t.Cleanup(srv.Close)
+	return srv.URL
 }
 
 // The reroute table. The row that was the bug: Heavy work on claude-cli,

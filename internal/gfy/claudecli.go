@@ -232,20 +232,14 @@ func ClaudeCLIEnv(e Env, backend string) Env {
 		return e
 	}
 	dir := filepath.Dir(p)
-	c := e.Clone()
-	if c == nil {
-		c = Env{}
-	}
-	path := c["PATH"]
+	path := e["PATH"]
 	if path == "" {
 		path = os.Getenv("PATH")
 	}
-	if path == "" {
-		c["PATH"] = dir
-	} else {
-		c["PATH"] = dir + string(os.PathListSeparator) + path
+	if path != "" {
+		dir += string(os.PathListSeparator) + path
 	}
-	return c
+	return setVar(e, "PATH", dir)
 }
 
 // ArgvBackend reads the backend back out of a built command line, for the

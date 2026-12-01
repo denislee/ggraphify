@@ -179,16 +179,16 @@ func graftTarget(backend string, start bool) (GraftTarget, string) {
 		OpenAIBackend + ", one of the two OpenCode plans, or " + OllamaCloudBackend + "."
 }
 
-// localRun resolves the backend and model an unattended local run should use,
+// LocalRun resolves the backend and model an unattended local run should use,
 // given whatever the board's settings say.
 //
-// It is the rule autoFixPolicy already applies, lifted out so the graft deep
-// pass applies the same one: when the board's backend is itself local, its
+// It is the one rule the auto-fix loop's local fallback (fed the Heavy work
+// pin) and the graft deep pass both apply: when the board's backend is itself local, its
 // model setting is the preference; when it is claude-cli or a vendor API, that
 // setting names a model the local server has never heard of, so the run asks
 // for the server's own default instead. It never starts a server and never
 // pulls a model — a machine with neither gets a refusal with the fix in it.
-func localRun(backend, model string) (b, m string, ok bool, why string) {
+func LocalRun(backend, model string) (b, m string, ok bool, why string) {
 	eff := EffectiveBackend(backend)
 	b, preferred := eff, model
 	if !IsLocalBackend(eff) {
@@ -219,11 +219,11 @@ func GraftDeepReady(backend, model string) (b, m string, ok bool, why string) {
 		return "", "", false, why
 	}
 	if t.Local {
-		// The local half keeps the answer localRun gives: the board's model
+		// The local half keeps the answer LocalRun gives: the board's model
 		// setting is a preference when the backend it was typed under is this
 		// one, and the server's own default otherwise — a claude model id is
 		// not a name ollama has ever heard.
-		return localRun(t.Backend, model)
+		return LocalRun(t.Backend, model)
 	}
 	m = strings.TrimSpace(model)
 	if m == "" {

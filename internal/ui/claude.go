@@ -196,12 +196,30 @@ func (a *App) fillClaude(s gfy.ClaudeSetup) {
 	if a.claudeGroup == nil {
 		return
 	}
-	for _, r := range a.claudeRows {
-		a.claudeGroup.Remove(r)
-	}
-	a.claudeRows = nil
+	a.claudeRows = fillCheckRows(a.claudeGroup, a.claudeRows, s.Checks)
 
-	for _, c := range s.Checks {
+	a.claudeSummary.SetSubtitle(escapeMarkup(s.Summary() + "  ·  " + s.Dir))
+	a.claudeFixBtn.SetSensitive(s.Fixable())
+	if s.Fixable() {
+		a.claudeFixBtn.SetTooltipText("Re-run " + gfy.FixArgv() +
+			", which rewrites the skill, its references and the CLAUDE.md pointer.")
+	} else if s.OK() {
+		a.claudeFixBtn.SetTooltipText("Nothing to fix — everything the installer writes is in place.")
+	} else {
+		a.claudeFixBtn.SetTooltipText("What is wrong here is not something the installer can fix: " +
+			"install graphify, or the Claude Code CLI, first.")
+	}
+}
+
+// fillCheckRows replaces old, the per-check rows in g, with one row per check:
+// its name, its detail, a state mark and a "fixable" hint where a fix applies.
+// It returns the new rows, for the next call to remove. Main thread.
+func fillCheckRows(g *adw.PreferencesGroup, old []*adw.ActionRow, checks []gfy.Check) []*adw.ActionRow {
+	for _, r := range old {
+		g.Remove(r)
+	}
+	rows := make([]*adw.ActionRow, 0, len(checks))
+	for _, c := range checks {
 		row := adw.NewActionRow()
 		row.SetTitle(c.Name)
 		row.SetSubtitle(escapeMarkup(c.Detail))
@@ -216,21 +234,10 @@ func (a *App) fillClaude(s gfy.ClaudeSetup) {
 			hint.AddCSSClass("dim-label")
 			row.AddSuffix(hint)
 		}
-		a.claudeGroup.Add(row)
-		a.claudeRows = append(a.claudeRows, row)
+		g.Add(row)
+		rows = append(rows, row)
 	}
-
-	a.claudeSummary.SetSubtitle(escapeMarkup(s.Summary() + "  ·  " + s.Dir))
-	a.claudeFixBtn.SetSensitive(s.Fixable())
-	if s.Fixable() {
-		a.claudeFixBtn.SetTooltipText("Re-run " + gfy.FixArgv() +
-			", which rewrites the skill, its references and the CLAUDE.md pointer.")
-	} else if s.OK() {
-		a.claudeFixBtn.SetTooltipText("Nothing to fix — everything the installer writes is in place.")
-	} else {
-		a.claudeFixBtn.SetTooltipText("What is wrong here is not something the installer can fix: " +
-			"install graphify, or the Claude Code CLI, first.")
-	}
+	return rows
 }
 
 func checkClass(st gfy.CheckState) string {

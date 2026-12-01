@@ -328,30 +328,11 @@ func weightChoices() []string {
 func weightLabels(choices []string, follows string) []string {
 	names := make([]string, len(choices))
 	for i, c := range choices {
-		switch c {
-		case "":
+		if c == "" {
 			names[i] = "Same as " + follows
-		case gfy.AutoBackend:
-			names[i] = "auto-detect"
-			if eff := gfy.EffectiveBackend(""); eff != "" {
-				names[i] += " (→ " + eff + ")"
-			}
-		case gfy.ClaudeCLIBackend:
-			names[i] = c + " (Claude Code on this machine, no API key)"
-		case gfy.OllamaBackend:
-			names[i] = c + " (a model on this machine — free, slow, no API key)"
-		case gfy.OpenCodeBackend:
-			names[i] = c + " (OpenCode Go — a $10/month subscription)"
-		case gfy.OpenCodeZenBackend:
-			names[i] = c + " (OpenCode Zen — pay-as-you-go, including its free models)"
-		case gfy.OllamaCloudBackend:
-			names[i] = c + " (Ollama Cloud — hosted models, metered)"
-		default:
-			names[i] = c
-			if gfy.IsLocalBackend(c) {
-				names[i] = c + " (→ " + gfy.LocalBaseURL(c) + ", local and free)"
-			}
+			continue
 		}
+		names[i] = backendLabel(c)
 	}
 	return names
 }

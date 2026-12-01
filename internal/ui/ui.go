@@ -675,7 +675,7 @@ func (a *App) startTick() {
 	a.rescanTick.add = func(sec uint, f func() bool) coreglib.SourceHandle { return coreglib.TimeoutSecondsAdd(sec, f) }
 	a.rescanTick.remove = func(h coreglib.SourceHandle) { coreglib.SourceRemove(h) }
 	a.armRescan()
-	coreglib.TimeoutAdd(1000, func() bool {
+	timeoutAdd(1000, func() bool {
 		a.tick()
 		return true
 	})
@@ -687,9 +687,12 @@ func (a *App) startTick() {
 func (a *App) armRescan() {
 	a.rescanTick.set(a.opts.Refresh, func() bool {
 		a.refresh(false)
-		// The usage rollup rides the same interval. After the first read it
-		// is a few milliseconds of stat calls, and it is what keeps the usage
-		// column and the dashboard current while the board is left open.
+		// The usage rollup rides the same interval, and it is what keeps the
+		// usage column and the dashboard current while the board is left
+		// open. After the first read it parses only what changed, but it
+		// still stats every tracked transcript and graft counter — about
+		// 3,000 files, tens of milliseconds — off the main thread, and a
+		// tick that finds the last one still running is dropped.
 		a.refreshUsage()
 		return true
 	})
@@ -1380,7 +1383,7 @@ func (c *coalescer) mark(ms uint, run func()) {
 	c.pending = true
 	add := c.add
 	if add == nil {
-		add = func(ms uint, f func() bool) { coreglib.TimeoutAdd(ms, f) }
+		add = timeoutAdd
 	}
 	add(ms, func() bool {
 		c.pending = false

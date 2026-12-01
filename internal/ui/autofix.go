@@ -286,8 +286,8 @@ func autoFixPolicyOnce(set store.Settings, resolve func(store.Settings) autofix.
 // is not a preference: whether this machine can actually serve a model right
 // now, and which one it would serve.
 //
-// Called off the main thread — ProbeLocal inside gfy.AutoLocalModel does
-// network I/O.
+// Called off the main thread — ProbeLocal inside gfy.LocalRun does network
+// I/O.
 func autoFixPolicy(set store.Settings) autofix.Policy {
 	pol := autofix.Policy{
 		Enabled:  set.AutoFix(),
@@ -347,8 +347,7 @@ func autoFixPolicy(set store.Settings) autofix.Policy {
 		return pol
 	}
 
-	backend, preferred := autoFixLocalPin(set)
-	model, ok, why := gfy.AutoLocalModel(backend, preferred)
+	backend, model, ok, why := autoFixLocalRun(set)
 	if !ok {
 		// Not an error and not a toast: on a machine that has never run a
 		// local model this is the ordinary state of the world, every tick,
@@ -366,20 +365,14 @@ func autoFixPolicy(set store.Settings) autofix.Policy {
 	return pol
 }
 
-// autoFixLocalPin is the local backend the loop falls back to, and the model it
-// would prefer there. It reads the Heavy work pin, not the general Backend: the
-// LLM step the loop exists to run is the full extraction, and Heavy work is
-// where the user said extractions go. When that pin is already a local one, it
-// and its model are the answer; when it is claude-cli or an API, its model is
-// an id ollama has never heard of, so the loop asks for the server's own
-// default instead. gfy.AutoLocalModel resolves both cases and refuses rather
-// than guessing when there is nothing usable.
-func autoFixLocalPin(set store.Settings) (backend, preferred string) {
-	b, m := set.BackendFor(gfy.Heavy)
-	if eff := gfy.EffectiveBackend(b); gfy.IsLocalBackend(eff) {
-		return eff, m
-	}
-	return gfy.OllamaBackend, ""
+// autoFixLocalRun is the local backend and model the loop falls back to. It
+// reads the Heavy work pin, not the general Backend: the LLM step the loop
+// exists to run is the full extraction, and Heavy work is where the user said
+// extractions go. gfy.LocalRun applies the rest — a local pin keeps its model,
+// a claude-cli or API pin gets the server's own default — and refuses rather
+// than guessing when there is nothing usable. It probes the local server.
+func autoFixLocalRun(set store.Settings) (backend, model string, ok bool, why string) {
+	return gfy.LocalRun(set.BackendFor(gfy.Heavy))
 }
 
 // autoFixPinsLocal reports whether both work pins are free right now: each

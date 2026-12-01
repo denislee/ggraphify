@@ -112,29 +112,7 @@ func (a *App) fillGraftSetup(s gfy.GraftSetup) {
 	if a.graftGroup == nil {
 		return
 	}
-	for _, r := range a.graftSetupRows {
-		a.graftGroup.Remove(r)
-	}
-	a.graftSetupRows = nil
-
-	for _, c := range s.Checks {
-		row := adw.NewActionRow()
-		row.SetTitle(c.Name)
-		row.SetSubtitle(escapeMarkup(c.Detail))
-		row.SetSubtitleLines(0)
-
-		mark := gtk.NewLabel(c.State.Glyph())
-		mark.AddCSSClass(checkClass(c.State))
-		mark.SetTooltipText(c.State.String())
-		row.AddPrefix(mark)
-		if c.Fixable && c.State != gfy.CheckOK {
-			hint := gtk.NewLabel("fixable")
-			hint.AddCSSClass("dim-label")
-			row.AddSuffix(hint)
-		}
-		a.graftGroup.Add(row)
-		a.graftSetupRows = append(a.graftSetupRows, row)
-	}
+	a.graftSetupRows = fillCheckRows(a.graftGroup, a.graftSetupRows, s.Checks)
 
 	a.graftSummary.SetSubtitle(escapeMarkup(s.Summary() + "  ·  " + s.Dir))
 	a.graftFixBtn.SetSensitive(s.Fixable())
