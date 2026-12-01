@@ -364,7 +364,8 @@ func finishRead(g Graph, opts Options) Graph {
 
 	switch {
 	case g.Err != "" && g.State == StateRaw:
-		// Already decided, and it stays decided. Broken is obvious; Raw is the
+		// Already decided, and it stays decided. (Broken never gets here:
+		// readStatic answers it without a drift walk.) Raw with an Err is the
 		// graph that was too large to parse, whose counters were never read —
 		// calling that one fresh would vouch for numbers nobody has seen. The
 		// row still carries size, age and drift, which is what you act on.
