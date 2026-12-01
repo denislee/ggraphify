@@ -13,3 +13,12 @@ func statSizeMod(path string) (size, modNS int64, ok bool) {
 	}
 	return st.Size, st.Mtim.Sec*1e9 + st.Mtim.Nsec, true
 }
+
+// lstatMod is os.Lstat reduced to the mtime, without the FileInfo.
+func lstatMod(path string) (modNS int64, ok bool) {
+	var st syscall.Stat_t
+	if err := syscall.Lstat(path, &st); err != nil {
+		return 0, false
+	}
+	return st.Mtim.Sec*1e9 + st.Mtim.Nsec, true
+}

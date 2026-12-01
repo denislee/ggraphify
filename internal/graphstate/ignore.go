@@ -6,6 +6,8 @@ import (
 	"path"
 	"path/filepath"
 	"strings"
+
+	"github.com/dns/ggraphify/internal/fsutil"
 )
 
 // gitIgnore is the subset of .gitignore the drift walk needs.
@@ -169,8 +171,7 @@ func (r *ignoreRule) matchName(name string) bool {
 // and counting its files as drift against this repository's manifest is how a
 // row reports +3 189 added files the moment an agent session leaves one behind.
 func isNestedCheckout(dir string) bool {
-	_, err := os.Lstat(filepath.Join(dir, ".git"))
-	return err == nil
+	return fsutil.Lexists(filepath.Join(dir, ".git"))
 }
 
 // ignoreTree is the repository's .gitignore files, root and nested, resolved

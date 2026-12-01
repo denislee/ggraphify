@@ -9,8 +9,10 @@ import (
 	"slices"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 
+	"github.com/dns/ggraphify/internal/fsutil"
 	"github.com/dns/ggraphify/internal/graftart"
 )
 
@@ -194,6 +196,11 @@ type driftRecord struct {
 	seen  bool
 }
 
+// manifestReaders recycles readDriftManifest's 64 KB buffer: a drift pass
+// reads one manifest per repository, and a fresh buffer each was 15 MB of
+// garbage per board pass.
+var manifestReaders = sync.Pool{New: func() any { return bufio.NewReaderSize(nil, 64<<10) }}
+
 // readDriftManifest streams manifest.json into path → mtime, so the raw bytes
 // and the map never coexist. ok is false for anything the whole-file decode
 // would have refused, which DriftOf answers with "no drift" exactly as before.
@@ -203,7 +210,13 @@ func readDriftManifest(path string) (map[string]driftRecord, bool) {
 		return nil, false
 	}
 	defer f.Close()
-	dec := json.NewDecoder(bufio.NewReaderSize(f, 64<<10))
+	br := manifestReaders.Get().(*bufio.Reader)
+	br.Reset(f)
+	defer func() {
+		br.Reset(nil) // drop the file
+		manifestReaders.Put(br)
+	}()
+	dec := json.NewDecoder(br)
 	tok, err := dec.Token()
 	if err != nil {
 		return nil, false
@@ -282,6 +295,8 @@ func DriftOf(repo, out string, ignore map[string]bool, base Baseline) Drift {
 	// path is the same either way.
 	if r, err := filepath.EvalSymlinks(repo); err == nil {
 		repo = r
+	} else {
+		repo = filepath.Clean(repo)
 	}
 	// Only the configured out directory itself is skipped, not every directory
 	// sharing its basename: an in-tree `.kb/graph` must not hide a Go
@@ -298,16 +313,14 @@ func DriftOf(repo, out string, ignore map[string]bool, base Baseline) Drift {
 		if err != nil {
 			return nil
 		}
-		name := de.Name()
-		rel, relErr := filepath.Rel(repo, path)
-		if relErr != nil {
+		if path == repo {
 			return nil
 		}
-		rel = filepath.ToSlash(rel)
+		name := de.Name()
+		// WalkDir joins every path onto repo (Cleaned above), so the
+		// relative path is a slice of it: filepath.Rel was 4% of the pass.
+		rel := filepath.ToSlash(path[len(repo)+1:])
 		if de.IsDir() {
-			if path == repo {
-				return nil
-			}
 			// DefaultOutName as well as this repository's configured one: a
 			// central --out-base does not delete the in-tree graphify-out a
 			// previous run left behind, and its 800-odd cached files are not
@@ -344,8 +357,10 @@ func DriftOf(repo, out string, ignore map[string]bool, base Baseline) Drift {
 			// the file: it is in the graph, so its mtime is the question.
 			e.seen = true
 			man[rel] = e
-			if fi, err := de.Info(); err == nil &&
-				fi.ModTime().After(floatTime(e.MTime).Add(mtimeSlack)) {
+			// LstatMod is de.Info() without its FileInfo, one per manifest
+			// hit: the pass's largest allocation.
+			if mod, ok := fsutil.LstatMod(path); ok &&
+				time.Unix(0, mod).After(floatTime(e.MTime).Add(mtimeSlack)) {
 				d.Changed = append(d.Changed, rel)
 			}
 			return nil
@@ -366,11 +381,11 @@ func DriftOf(repo, out string, ignore map[string]bool, base Baseline) Drift {
 		if ext == "" || notGraphable(rel, name, ext) {
 			return nil
 		}
-		fi, err := de.Info()
-		if err != nil {
+		mod, ok := fsutil.LstatMod(path)
+		if !ok {
 			return nil
 		}
-		if base.acks(rel, float64(fi.ModTime().UnixNano())/1e9) {
+		if base.acks(rel, float64(mod)/1e9) {
 			d.Acked++
 			return nil
 		}

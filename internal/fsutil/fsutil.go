@@ -17,6 +17,19 @@ func Exists(p string) bool {
 	return err == nil
 }
 
+// Lexists reports whether p can be lstat'ed, without allocating a FileInfo:
+// the drift walk asks it of every directory it enters.
+func Lexists(p string) bool {
+	_, ok := lstatMod(p)
+	return ok
+}
+
+// LstatMod is p's mtime in nanoseconds, not following a final symlink, without
+// allocating a FileInfo. ok is false when p cannot be lstat'ed.
+func LstatMod(p string) (modNS int64, ok bool) {
+	return lstatMod(p)
+}
+
 // DirSize totals the regular files under dir, ignoring what it cannot read. A
 // tree that is not there totals zero: the walk's own error is dropped on
 // purpose, since every per-entry error is already swallowed.
