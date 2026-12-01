@@ -7,10 +7,16 @@
 #   ggq path "<A>" "<B>"
 #   ggq explain "<symbol or node id>"
 #   ggq health
+#
+# The service answers 503 while it (re)loads the graph — ~20 s per reload.
+# ggq waits that out: it retries every GGQ_WAIT_STEP seconds (3) for up to
+# GGQ_WAIT seconds (90), then exits 1. A service that is not running exits 2.
 set -u
 
 BASE="http://127.0.0.1:${GGQ_PORT:-7791}"
 TIMEOUT="${GGQ_TIMEOUT:-60}"
+WAIT="${GGQ_WAIT:-90}"
+STEP="${GGQ_WAIT_STEP:-3}"
 SERVICE="ggraphify-global-query"
 
 usage() {
@@ -26,25 +32,40 @@ EOF
 get() {
   local endpoint="$1"; shift
   local body code args=()
-  local kv
+  local kv start notified=0
   for kv in "$@"; do args+=(--data-urlencode "$kv"); done
-  body="$(curl -sS -G --max-time "$TIMEOUT" -w '\n%{http_code}' \
-      "${args[@]}" "$BASE$endpoint")" || {
-    local rc=$?
-    if [ "$rc" -eq 7 ]; then
-      echo "ggq: the global graph service is not running — systemctl --user start $SERVICE" >&2
+  start=$SECONDS
+  while :; do
+    body="$(curl -sS -G --max-time "$TIMEOUT" -w '\n%{http_code}' \
+        "${args[@]}" "$BASE$endpoint")" || {
+      local rc=$?
+      if [ "$rc" -eq 7 ]; then
+        echo "ggq: the global graph service is not running — systemctl --user start $SERVICE" >&2
+        exit 2
+      fi
+      echo "ggq: curl failed with exit $rc" >&2
       exit 2
+    }
+    code="${body##*$'\n'}"
+    body="${body%$'\n'*}"
+    if [ "$code" -eq 503 ]; then
+      if [ "$notified" -eq 0 ]; then
+        echo "ggq: global graph reloading — waiting up to ${WAIT}s" >&2
+        notified=1
+      fi
+      [ $((SECONDS - start)) -lt "$WAIT" ] || break
+      sleep "$STEP"
+      continue
     fi
-    echo "ggq: curl failed with exit $rc" >&2
-    exit 2
-  }
-  code="${body##*$'\n'}"
-  body="${body%$'\n'*}"
-  if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
-    printf '%s\n' "$body" >&2
-    exit 1
-  fi
-  printf '%s\n' "$body"
+    if [ "$code" -lt 200 ] || [ "$code" -ge 300 ]; then
+      printf '%s\n' "$body" >&2
+      exit 1
+    fi
+    printf '%s\n' "$body"
+    return 0
+  done
+  printf '%s\n' "$body" >&2
+  exit 1
 }
 
 cmd="${1:-}"
