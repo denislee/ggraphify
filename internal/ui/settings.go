@@ -1306,8 +1306,10 @@ func (a *App) autoFixPinsSubtitle() string {
 // on THIS machine right now — which model it would use, or why it cannot — so
 // the switch is not a promise the hardware cannot keep.
 //
-// It reads the cached probe rather than forcing one: the settings page is
-// redrawn on every open and an HTTP round trip per redraw would be felt.
+// It runs on the main thread and probes through gfy.ProbeLocal, which answers
+// from its cache — a stale entry at once, refreshed behind the caller — and
+// blocks only when cold; warmLocalProbe fills it at startup so the first
+// Settings open does not pay that round trip.
 func (a *App) autoFixLocalSubtitle() string {
 	const lead = "The steps that need an LLM — a full extraction, naming communities — run " +
 		"against a model on this machine instead of a billed backend. No API key, nothing " +

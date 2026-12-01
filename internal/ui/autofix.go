@@ -377,7 +377,10 @@ func autoFixLocalPin(set store.Settings) (backend, preferred string) {
 // there is a reason to stay on the free plan, not a cue to pick another one.
 // backend and model are the Heavy pin's, for Policy.LocalBackend/LocalModel.
 //
-// Off the main thread: it probes.
+// It probes through gfy.ProbeLocal, so it is cheap once that cache is warm —
+// a stale entry is returned at once — and blocks only on a cold one, which
+// warmLocalProbe fills at startup. The Settings subtitles and the diagnostics
+// call it on the main thread on that basis.
 func autoFixPinsLocal(set store.Settings) (backend, model string, ok bool, why string) {
 	for _, w := range []struct {
 		weight gfy.Weight

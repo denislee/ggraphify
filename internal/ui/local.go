@@ -190,6 +190,18 @@ func (a *App) settingsLocal() *adw.PreferencesGroup {
 	return g
 }
 
+// warmLocalProbe fills gfy.ProbeLocal's cache for both local endpoints, once,
+// at startup and off the main thread. Only a COLD probe blocks — a stale one
+// is handed back and refreshed behind the caller — and several readers ask on
+// the GTK thread: the Settings dialog's auto-fix and local-lane subtitles,
+// which are built when it first opens, and the diagnostics' auto-fix line.
+// With nothing else having probed ollama yet (auto-fix off, or a ready
+// backend), the first Settings open paid ~200 ms of HTTP and systemctl.
+func warmLocalProbe() {
+	gfy.ProbeLocal(gfy.OllamaBackend)
+	gfy.ProbeLocal(gfy.OpenAIBackend)
+}
+
 // checkLocalLLM probes both local endpoints off the main thread — each is one
 // HTTP request with a two-second timeout, which is two seconds too many to
 // spend on the thread that draws — and folds the answer back in.

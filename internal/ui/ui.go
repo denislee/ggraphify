@@ -612,6 +612,7 @@ func (a *App) activate() {
 	a.startUsage()
 	a.startTick()
 	go a.probeVersion()
+	go warmLocalProbe()
 	a.checkBackend()
 }
 
