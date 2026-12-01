@@ -43,9 +43,9 @@ type ignoreRule struct {
 	// Precomputed at parse time, because match runs once per rule per
 	// ancestor .gitignore per walked path — 77% of a drift walk's CPU on a
 	// 94k-file checkout when each call split, joined and re-globbed.
-	prefix  string // pattern + "/": an ignored directory swallows its contents
 	glob    string // pattern with "**" degraded to "*" (see matchName)
 	literal bool   // no glob metacharacters: compare with == instead of path.Match
+	suffix  string // glob is "*" + suffix with no other metacharacter: HasSuffix
 }
 
 // loadGitIgnore reads repo/.gitignore. A missing or unreadable file yields an
@@ -105,21 +105,27 @@ func parseIgnoreLine(line string) (ignoreRule, bool) {
 		return ignoreRule{}, false
 	}
 	r.pattern = s
-	r.prefix = s + "/"
 	r.glob = strings.ReplaceAll(s, "**", "*")
 	r.literal = !strings.ContainsAny(s, `*?[\`)
+	if len(r.glob) > 1 && r.glob[0] == '*' && !strings.ContainsAny(r.glob[1:], `*?[\/`) {
+		r.suffix = r.glob[1:]
+	}
 	return r, true
 }
 
-// match iterates the path's segment boundaries by index and slices rel
-// rather than splitting and re-joining it: the walk asks this for every file,
-// and the old Split/Join was most of a drift walk's allocations.
+// match reports whether the rule matches rel, which the caller guarantees has
+// no ignored ancestor: the drift walk prunes every ignored directory with
+// fs.SkipDir, so it never asks about a path below one. Under that invariant git
+// tests an unanchored rule against the path's own basename only, and a
+// directory's verdict never has to be inherited by the files below it.
+//
+// Matching every segment instead was a bug as well as a cost: with `*.go`
+// then `!a`, git ignores a/x.go, but a per-segment `!a` re-admitted it.
 func (r *ignoreRule) match(rel string) bool {
 	if r.anyDepth {
-		// Every suffix of the path, so "**/a/b" matches "a/b" and "x/a/b",
-		// and the directory-swallowing prefix rule applies at each depth.
+		// Every suffix of the path, so "**/a/b" matches "a/b" and "x/a/b".
 		for rest := rel; ; {
-			if r.matchName(rest) || strings.HasPrefix(rest, r.prefix) {
+			if r.matchName(rest) {
 				return true
 			}
 			i := strings.IndexByte(rest, '/')
@@ -130,43 +136,26 @@ func (r *ignoreRule) match(rel string) bool {
 		}
 	}
 	if r.anchored {
-		if r.matchName(rel) {
-			return true
-		}
-		// An ignored directory ignores everything under it, and the walk asks
-		// about files too: "/graft/" has to swallow "graft/cards/x.md".
-		return strings.HasPrefix(rel, r.prefix)
+		return r.matchName(rel)
 	}
-	// Unanchored: the pattern applies to every path component, so both
-	// "node_modules" and "a/node_modules/b.js" are matched by "node_modules".
-	if r.literal && !strings.Contains(rel, r.pattern) {
-		return false // no component can equal a string the path does not contain
+	if i := strings.LastIndexByte(rel, '/'); i >= 0 {
+		rel = rel[i+1:]
 	}
-	for rest := rel; ; {
-		i := strings.IndexByte(rest, '/')
-		seg := rest
-		if i >= 0 {
-			seg = rest[:i]
-		}
-		if r.matchName(seg) {
-			return true
-		}
-		if i < 0 {
-			return false
-		}
-		rest = rest[i+1:]
-	}
+	return r.matchName(rel)
 }
 
 // matchName is path.Match with "**" degraded to "*", or a plain comparison for
-// a literal pattern. path.Match's "*" does not cross a "/", which is the right
-// behaviour for every other pattern; treating "**" as an ordinary "*"
-// over-matches slightly less often than ignoring the rule entirely, and both
-// are safe here — a wrong answer costs a phantom drift count, not a wrong
-// command.
+// a literal pattern, or a suffix test for the common "*.ext" shape. path.Match's
+// "*" does not cross a "/", which is the right behaviour for every other
+// pattern; treating "**" as an ordinary "*" over-matches slightly less often
+// than ignoring the rule entirely, and both are safe here — a wrong answer
+// costs a phantom drift count, not a wrong command.
 func (r *ignoreRule) matchName(name string) bool {
 	if r.literal {
 		return name == r.pattern
+	}
+	if r.suffix != "" {
+		return strings.HasSuffix(name, r.suffix) && !strings.Contains(name, "/")
 	}
 	ok, err := path.Match(r.glob, name)
 	return err == nil && ok
@@ -220,7 +209,8 @@ func (t *ignoreTree) at(dir string) *gitIgnore {
 }
 
 // Match reports whether git would ignore rel, a slash-separated path relative
-// to the repository root.
+// to the repository root. The caller must already have pruned every ignored
+// ancestor directory of rel (see ignoreRule.match).
 func (t *ignoreTree) Match(rel string, isDir bool) bool {
 	if t == nil {
 		return false

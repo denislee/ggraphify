@@ -1,73 +1,13 @@
 package graphstate
 
 import (
+	"io/fs"
 	"os"
-	"path"
+	"os/exec"
 	"path/filepath"
 	"strings"
 	"testing"
 )
-
-// refRuleMatch is the pre-W4 ignoreRule.match, kept verbatim as the oracle the
-// sliced, precomputed matcher must agree with.
-func refRuleMatch(r ignoreRule, rel string) bool {
-	refPath := func(pattern, name string) bool {
-		pattern = strings.ReplaceAll(pattern, "**", "*")
-		ok, err := path.Match(pattern, name)
-		return err == nil && ok
-	}
-	if r.anyDepth {
-		segs := strings.Split(rel, "/")
-		for i := range segs {
-			rest := strings.Join(segs[i:], "/")
-			if refPath(r.pattern, rest) || strings.HasPrefix(rest, r.pattern+"/") {
-				return true
-			}
-		}
-		return false
-	}
-	if r.anchored {
-		if refPath(r.pattern, rel) {
-			return true
-		}
-		return strings.HasPrefix(rel, r.pattern+"/")
-	}
-	for _, seg := range strings.Split(rel, "/") {
-		if refPath(r.pattern, seg) {
-			return true
-		}
-	}
-	return false
-}
-
-func refVerdict(g *gitIgnore, rel string, isDir bool) (ignored, matched bool) {
-	if g == nil {
-		return false, false
-	}
-	for _, r := range g.rules {
-		if r.dirOnly && !isDir {
-			continue
-		}
-		if refRuleMatch(r, rel) {
-			ignored, matched = !r.negate, true
-		}
-	}
-	return ignored, matched
-}
-
-func refTreeMatch(t *ignoreTree, rel string, isDir bool) bool {
-	ignored := false
-	if v, ok := refVerdict(t.at(""), rel, isDir); ok {
-		ignored = v
-	}
-	segs := strings.Split(rel, "/")
-	for i := 1; i < len(segs); i++ {
-		if v, ok := refVerdict(t.at(strings.Join(segs[:i], "/")), strings.Join(segs[i:], "/"), isDir); ok {
-			ignored = v
-		}
-	}
-	return ignored
-}
 
 var parityRules = map[string]string{
 	"": `# root
@@ -81,13 +21,14 @@ docs/*.md
 .cache
 a?c
 [Tt]emp
-**
 !src/
 src/**/*.go
 \#hash
 /vendor
 out/
 lib/**
+*.go
+!keepgo
 `,
 	"pkg": `*.pb.go
 !wanted.pb.go
@@ -99,19 +40,19 @@ deep/
 `,
 }
 
-var parityPaths = []string{
-	"node_modules", "a/node_modules/b.js", "build", "build/x", "x/build/y", "app.log", "keep.log",
-	"a/keep.log", "coverage", "a/b/coverage", "a/b/coverage/c", "gen", "x/gen", "docs/a.md",
-	"docs/sub/a.md", ".cache", "a/.cache/b", "abc", "abcd", "x/axc", "Temp", "temp", "x/Temp/y",
-	"src", "src/main.go", "src/a/b/c.go", "src/a/b/c.txt", "#hash", "vendor", "vendor/x", "x/vendor",
-	"out", "x/out", "lib/a/b", "pkg/a.pb.go", "pkg/wanted.pb.go", "pkg/local", "pkg/x/local",
-	"pkg/deep", "pkg/deep/y", "pkg/deep/x/z", "pkg/deep/x/z.keep", "pkg/deep/x/q/r.keep",
-	"plain.txt", "a/b/c/d/e/f.txt", "", "a//b", "node_modulesX", "xnode_modules/y",
+// parityFiles are the files of the fixture; every directory on their paths
+// exists too, so the walk asks about both.
+var parityFiles = []string{
+	"node_modules/x.js", "a/node_modules/b.js", "build/x", "x/build/y", "app.log", "keep.log",
+	"a/keep.log", "coverage/c", "a/b/coverage/c", "gen", "x/gen", "docs/a.md",
+	"docs/sub/a.md", ".cache/z", "a/.cache/b", "abc", "abcd", "x/axc", "Temp", "temp/t", "x/Temp/y",
+	"src/main.go", "src/a/b/c.go", "src/a/b/c.txt", "#hash", "vendor/x", "x/vendor",
+	"out/o", "x/out/o", "lib/a/b", "pkg/a.pb.go", "pkg/wanted.pb.go", "pkg/local", "pkg/x/local",
+	"pkg/deep/y", "pkg/x/deep/y", "plain.txt", "a/b/c/d/e/f.txt", "node_modulesX", "xnode_modules/y",
+	"keepgo/x.go", "keepgo/y.txt", "main.go", "q/r.go",
 }
 
-// TestIgnoreParity guards W4: the rewritten matcher returns the same verdict as
-// the original for every path, file and directory, across nested .gitignores.
-func TestIgnoreParity(t *testing.T) {
+func writeIgnoreFixture(t testing.TB) string {
 	repo := t.TempDir()
 	for dir, body := range parityRules {
 		d := filepath.Join(repo, filepath.FromSlash(dir))
@@ -122,28 +63,108 @@ func TestIgnoreParity(t *testing.T) {
 			t.Fatal(err)
 		}
 	}
+	for _, f := range parityFiles {
+		p := filepath.Join(repo, filepath.FromSlash(f))
+		if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(p, nil, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	return repo
+}
+
+// checkAgainstGit walks repo the way DriftOf does — the matcher is never asked
+// about a path below a directory it ignored — and compares the effective
+// verdict of every file with git check-ignore.
+func checkAgainstGit(t *testing.T, repo string) int {
+	t.Helper()
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("git is not on PATH")
+	}
+	if _, err := os.Stat(filepath.Join(repo, ".git")); err != nil {
+		if out, err := exec.Command("git", "-C", repo, "init", "-q").CombinedOutput(); err != nil {
+			t.Fatalf("git init: %v: %s", err, out)
+		}
+	}
 	tree := newIgnoreTree(repo)
-	n := 0
-	for _, p := range parityPaths {
-		for _, isDir := range []bool{false, true} {
-			n++
-			if got, want := tree.Match(p, isDir), refTreeMatch(tree, p, isDir); got != want {
-				t.Errorf("Match(%q, dir=%v) = %v, reference %v", p, isDir, got, want)
+	var asked []string
+	ours := map[string]bool{}
+	var prunedUnder string // the ignored directory being walked through, + "/"
+	_ = filepath.WalkDir(repo, func(p string, de fs.DirEntry, err error) error {
+		if err != nil || p == repo {
+			return nil
+		}
+		if de.IsDir() && (de.Name() == ".git" || driftSkip[de.Name()] || isNestedCheckout(p)) {
+			return fs.SkipDir
+		}
+		rel := filepath.ToSlash(p[len(repo)+1:])
+		if prunedUnder != "" && !strings.HasPrefix(rel, prunedUnder) {
+			prunedUnder = ""
+		}
+		if de.IsDir() {
+			if prunedUnder == "" && tree.Match(rel, true) {
+				prunedUnder = rel + "/"
 			}
+			return nil
+		}
+		asked = append(asked, rel)
+		if prunedUnder != "" || tree.Match(rel, false) {
+			ours[rel] = true
+		}
+		return nil
+	})
+	// -v names the deciding rule: "source:line:pattern<TAB>path". A "!" pattern
+	// re-admitted the path, and a rule from info/exclude or core.excludesFile is
+	// one this matcher deliberately does not read, so that path is not compared.
+	cmd := exec.Command("git", "-C", repo, "check-ignore", "--no-index", "-v", "--stdin")
+	cmd.Stdin = strings.NewReader(strings.Join(asked, "\n") + "\n")
+	out, _ := cmd.Output() // exit 1 means "nothing ignored"
+	git, foreign := map[string]bool{}, map[string]bool{}
+	for _, l := range strings.Split(strings.TrimSpace(string(out)), "\n") {
+		src, p, ok := strings.Cut(l, "\t")
+		if !ok {
+			continue
+		}
+		parts := strings.SplitN(src, ":", 3)
+		if len(parts) != 3 || !strings.HasSuffix(parts[0], ".gitignore") {
+			foreign[p] = true
+			continue
+		}
+		git[p] = !strings.HasPrefix(parts[2], "!")
+	}
+	for _, q := range asked {
+		if !foreign[q] && ours[q] != git[q] {
+			t.Errorf("Match(%q) = %v, git check-ignore %v", q, ours[q], git[q])
 		}
 	}
-	// Every rule on every path too, outside the tree's own ordering.
-	for _, gi := range tree.dirs {
-		for _, r := range gi.rules {
-			for _, p := range parityPaths {
-				if got, want := r.match(p), refRuleMatch(r, p); got != want {
-					t.Errorf("rule %q match(%q) = %v, reference %v", r.pattern, p, got, want)
-				}
-			}
-		}
+	return len(asked)
+}
+
+// TestIgnoreMatchesGit pins the matcher to git itself rather than to a copy of
+// an older matcher: every path the pruning walk reaches gets git's verdict.
+func TestIgnoreMatchesGit(t *testing.T) {
+	if n := checkAgainstGit(t, writeIgnoreFixture(t)); n == 0 {
+		t.Fatal("no paths compared")
 	}
-	if n == 0 {
-		t.Fatal("no cases ran")
+}
+
+// TestIgnoreNegatedDirDoesNotReadmitItsFiles is W17's regression: with `*.go`
+// then `!a`, git ignores a/x.go — `!a` re-admits the directory, not the files
+// a basename rule ignores inside it. Matching `!a` against every segment of
+// the path let it re-admit a/x.go.
+func TestIgnoreNegatedDirDoesNotReadmitItsFiles(t *testing.T) {
+	repo := t.TempDir()
+	if err := os.WriteFile(filepath.Join(repo, ".gitignore"), []byte("*.go\n!a\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	tree := newIgnoreTree(repo)
+	if tree.Match("a", true) {
+		t.Fatal(`"a" itself must stay re-admitted`)
+	}
+	if !tree.Match("a/x.go", false) {
+		t.Fatal("a/x.go must be ignored by *.go, as git ignores it")
 	}
 }
 
@@ -162,63 +183,25 @@ func TestIgnoreMatchAllocs(t *testing.T) {
 	}
 }
 
-// TestIgnoreParityRealRepo compares against the reference over a real
-// checkout when GGRAPHIFY_PARITY_REPO names one. Skipped otherwise.
+// TestIgnoreParityRealRepo compares against git over a real checkout when
+// GGRAPHIFY_PARITY_REPO names one. Skipped otherwise.
 func TestIgnoreParityRealRepo(t *testing.T) {
 	repo := os.Getenv("GGRAPHIFY_PARITY_REPO")
 	if repo == "" {
 		t.Skip("set GGRAPHIFY_PARITY_REPO to a checkout to run")
 	}
-	tree := newIgnoreTree(repo)
-	n := 0
-	_ = filepath.WalkDir(repo, func(p string, d os.DirEntry, err error) error {
-		if err != nil || p == repo {
-			return nil
-		}
-		if d.IsDir() && d.Name() == ".git" {
-			return filepath.SkipDir
-		}
-		rel, _ := filepath.Rel(repo, p)
-		rel = filepath.ToSlash(rel)
-		n++
-		if got, want := tree.Match(rel, d.IsDir()), refTreeMatch(tree, rel, d.IsDir()); got != want {
-			t.Errorf("Match(%q) = %v, reference %v", rel, got, want)
-		}
-		return nil
-	})
-	t.Logf("%d paths compared", n)
-}
-
-func benchTree(b *testing.B) *ignoreTree {
-	repo := b.TempDir()
-	for dir, body := range parityRules {
-		d := filepath.Join(repo, filepath.FromSlash(dir))
-		_ = os.MkdirAll(d, 0o755)
-		_ = os.WriteFile(filepath.Join(d, ".gitignore"), []byte(body), 0o644)
-	}
-	t := newIgnoreTree(repo)
-	for _, p := range parityPaths {
-		t.Match(p, false)
-	}
-	return t
+	t.Logf("%d paths compared", checkAgainstGit(t, repo))
 }
 
 func BenchmarkIgnoreMatch(b *testing.B) {
-	t := benchTree(b)
-	b.ReportAllocs()
-	for i := 0; i < b.N; i++ {
-		for _, p := range parityPaths {
-			t.Match(p, false)
-		}
+	t := newIgnoreTree(writeIgnoreFixture(b))
+	for _, p := range parityFiles {
+		t.Match(p, false)
 	}
-}
-
-func BenchmarkIgnoreMatchReference(b *testing.B) {
-	t := benchTree(b)
 	b.ReportAllocs()
 	for i := 0; i < b.N; i++ {
-		for _, p := range parityPaths {
-			refTreeMatch(t, p, false)
+		for _, p := range parityFiles {
+			t.Match(p, false)
 		}
 	}
 }
