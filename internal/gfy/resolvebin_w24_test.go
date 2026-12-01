@@ -8,23 +8,34 @@ import (
 
 // TestResolveBinMemo pins W24's caching: a found binary is remembered for its
 // $PATH, a different $PATH searches again, and a miss is never remembered.
+// Round-3 W16: a remembered binary that has since been deleted is searched for
+// again, so a reinstall elsewhere is seen without a restart.
 func TestResolveBinMemo(t *testing.T) {
 	t.Setenv(GraftBinVar, "")
 	t.Setenv("HOME", t.TempDir())
-	dir := t.TempDir()
-	bin := filepath.Join(dir, "graft")
+	first, second := t.TempDir(), t.TempDir()
+	bin := filepath.Join(second, "graft")
 	if err := os.WriteFile(bin, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
-	t.Setenv("PATH", dir)
+	t.Setenv("PATH", first+string(os.PathListSeparator)+second)
 	if got := GraftBin(); got != bin {
 		t.Fatalf("GraftBin = %q, want %q", got, bin)
 	}
-	if err := os.Remove(bin); err != nil {
+	// An earlier PATH entry appears: the memo still answers, unsearched.
+	moved := filepath.Join(first, "graft")
+	if err := os.WriteFile(moved, []byte("#!/bin/sh\n"), 0o755); err != nil {
 		t.Fatal(err)
 	}
 	if got := GraftBin(); got != bin {
 		t.Fatalf("second call searched again: %q", got)
+	}
+	// The remembered one is uninstalled: the live one is found.
+	if err := os.Remove(bin); err != nil {
+		t.Fatal(err)
+	}
+	if got := GraftReprobe(t.Context()).Bin; got != moved {
+		t.Fatalf("GraftReprobe().Bin = %q after the memoised binary was removed, want %q", got, moved)
 	}
 	t.Setenv("PATH", t.TempDir())
 	if got := GraftBin(); got != "graft" {

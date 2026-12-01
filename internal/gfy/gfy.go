@@ -77,14 +77,19 @@ func Bin() string {
 // A hit is memoised per (name, $PATH, $HOME): Argv resolves the binary for
 // every argv it builds, tooltips included, and the search is a LookPath plus a
 // stat per candidate — for graft, a ReadDir of ~/.nvm too. A miss is not
-// memoised, so installing the tool while the board is open is still seen.
+// memoised, so installing the tool while the board is open is still seen. A
+// hit is re-stat'ed, one syscall, so a binary that has since been removed (an
+// nvm node version or a uv tool dir that moved) is searched for again rather
+// than exec'd until a restart.
 func resolveBin(name string, candidates func(home string) []string) string {
 	key := name + "\x00" + os.Getenv("PATH") + "\x00" + os.Getenv("HOME")
 	binMemo.Lock()
 	p, ok := binMemo.m[key]
 	binMemo.Unlock()
 	if ok {
-		return p
+		if fi, err := os.Stat(p); err == nil && !fi.IsDir() {
+			return p
+		}
 	}
 	p = ""
 	if lp, err := exec.LookPath(name); err == nil {
