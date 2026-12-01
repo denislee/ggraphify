@@ -26,6 +26,14 @@ const Version = 3
 // kilobytes on a machine with a hundred repositories.
 const Retain = 90 * 24 * time.Hour
 
+// oldAge and oldRestat: a transcript whose last write is older than oldAge is
+// re-statted only every oldRestat (see Update). Accepting up to a minute of lag
+// for a resumed old session saves ~3k stats per tick.
+const (
+	oldAge    = 24 * time.Hour
+	oldRestat = 60 * time.Second
+)
+
 // MaxRecent bounds the tail of individual events kept for the activity list.
 const MaxRecent = 400
 
@@ -97,6 +105,9 @@ type scanCache struct {
 	present  map[string]struct{}
 	listed   []string
 	st       syscall.Stat_t // statFile's reused buffer
+	// oldStatAt is when Update last statted the transcripts older than
+	// oldAge; until oldRestat has passed it carries them over unstatted.
+	oldStatAt time.Time
 }
 
 // keptState is one graft session file whose state changed this tick.
@@ -371,6 +382,16 @@ func (x *Index) Update(ctx context.Context, opts Options) error {
 
 	sc.paths = sc.paths[:0]
 	staleNS := stale.UnixNano()
+	// A transcript untouched for a day is a finished session, and re-statting
+	// all ~3k of them every 2 s tick to learn that was most of a warm
+	// update. They are re-statted every oldRestat instead, so a resumed old
+	// session is picked up within that.
+	oldNS := now.Add(-oldAge).UnixNano()
+	statOld := now.Sub(sc.oldStatAt) >= oldRestat || now.Before(sc.oldStatAt)
+	if statOld {
+		sc.oldStatAt = now
+	}
+	carried := 0 // entries of files already in nextF
 	for _, acct := range opts.Accounts {
 		start := len(sc.paths)
 		var err error
@@ -382,14 +403,19 @@ func (x *Index) Update(ctx context.Context, opts Options) error {
 			if err := ctx.Err(); err != nil {
 				return err
 			}
+			st, known := files[p]
+			if known && !statOld && st.ModNS < oldNS {
+				nextF[p] = st
+				carried++
+				continue
+			}
 			size, modNS, ok := statFile(p, &sc.st)
-			if !ok {
+			if !ok || modNS < staleNS {
 				continue
 			}
-			if modNS < staleNS {
-				continue
+			if known {
+				carried++
 			}
-			st := files[p]
 			if st.Size == size && st.ModNS == modNS {
 				nextF[p] = st
 				continue
@@ -430,6 +456,30 @@ func (x *Index) Update(ctx context.Context, opts Options) error {
 			nextF[p] = FileState{
 				Size: size, ModNS: modNS, Offset: end,
 				Tools: st.Tools + ss.Tools, Tail: tailPrint(p, end), Through: through,
+			}
+		}
+	}
+	// A transcript this update did not reach keeps its offset: its account
+	// may be missing for a tick (ReadDir($HOME) failing, a ~/.claude-* dir
+	// moved and restored, EACCES) or its listing may have failed. Dropping
+	// the state restarted the file at offset 0 when it came back and counted
+	// every line in the window a second time. A transcript is forgotten here
+	// only when its own directory was listed this update and it was not
+	// carried — deleted, or stale; anything else is left to prune's stale rule.
+	if carried < len(files) {
+		listed := map[string]bool{}
+		for _, acct := range opts.Accounts {
+			if a := sc.accounts[acct.Dir]; a != nil && a.root.ok {
+				for _, pl := range a.projects {
+					if pl.ok {
+						listed[pl.path] = true
+					}
+				}
+			}
+		}
+		for p, st := range files {
+			if _, ok := nextF[p]; !ok && !listed[filepath.Dir(p)] {
+				nextF[p] = st
 			}
 		}
 	}
