@@ -62,6 +62,14 @@ func (a *App) settingsGraft() *adw.PreferencesGroup {
 	return g
 }
 
+// graftProbe, graftReprobe and inspectGraft are gfy's, seams so a test can
+// order results.
+var (
+	graftProbe   = gfy.GraftProbe
+	graftReprobe = gfy.GraftReprobe
+	inspectGraft = gfy.InspectGraft
+)
+
 // checkGraftSetup runs the inspection off the main thread — it stats a handful
 // of files and parses two JSON documents — and folds the result back in.
 // announce toasts the verdict, for the button; the check at build time stays
@@ -71,16 +79,24 @@ func (a *App) checkGraftSetup(announce bool) {
 		return
 	}
 	sel := a.opts.Store.Settings().ClaudeAccount
+	gen := a.graftGen.next()
 	go func() {
 		// The version probe is cached for the process's lifetime, so this is
 		// one subprocess on the first check and none after it — except from
 		// the button, which is the one place re-asking is the point.
-		v := gfy.GraftProbe(context.TODO())
+		v := graftProbe(context.TODO())
 		if announce {
-			v = gfy.GraftReprobe(context.TODO())
+			v = graftReprobe(context.TODO())
 		}
-		s := gfy.InspectGraft(v, sel)
+		s := inspectGraft(v, sel)
 		idle(func() {
+			// The first check pays an uncached probe subprocess, so after an
+			// account switch the older result can land last. Kept, it would
+			// leave fixGraftSetup's InitWrites guard describing the previous
+			// account.
+			if !a.graftGen.is(gen) {
+				return
+			}
 			a.graftSetup = s
 			a.fillGraftSetup(s)
 			if announce {

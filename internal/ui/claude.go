@@ -149,6 +149,19 @@ func accountLabel(dir string) string {
 	return gfy.ClaudeAccountFor(dir).Name + " (" + gfy.Tilde(dir) + ")"
 }
 
+// inspectClaude is gfy.InspectClaudeIn, a seam so a test can order results.
+var inspectClaude = gfy.InspectClaudeIn
+
+// launchGen stamps the launches of one fire-and-forget check, so a result can
+// tell whether a newer launch has superseded it. Main thread only.
+type launchGen uint64
+
+// next stamps a new launch.
+func (g *launchGen) next() uint64 { *g++; return uint64(*g) }
+
+// is reports whether stamp is still the latest launch.
+func (g *launchGen) is(stamp uint64) bool { return uint64(*g) == stamp }
+
 // checkClaude runs the inspection off the main thread — it stats a handful of
 // files and reads one CLAUDE.md, which is fast but is still I/O — and folds
 // the result back in. announce toasts the verdict, for the button; the
@@ -159,9 +172,15 @@ func (a *App) checkClaude(announce bool) {
 	}
 	v := a.version
 	sel := a.opts.Store.Settings().ClaudeAccount
+	gen := a.claudeGen.next()
 	go func() {
-		s := gfy.InspectClaudeIn(v, sel)
+		s := inspectClaude(v, sel)
 		idle(func() {
+			// An older check can land last — after an account switch, say —
+			// and must not overwrite the newer one's verdict.
+			if !a.claudeGen.is(gen) {
+				return
+			}
 			a.claudeSetup = s
 			a.fillClaude(s)
 			if announce {

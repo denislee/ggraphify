@@ -218,6 +218,7 @@ type App struct {
 	claudeRows    []*adw.ActionRow
 	claudeFixBtn  *gtk.Button
 	claudeSetup   gfy.ClaudeSetup
+	claudeGen     launchGen
 
 	// The graft integration group, the same shape one group further down the
 	// page: is the Claude Code CLI on this machine configured to use graft?
@@ -226,6 +227,7 @@ type App struct {
 	graftSetupRows []*adw.ActionRow
 	graftFixBtn    *gtk.Button
 	graftSetup     gfy.GraftSetup
+	graftGen       launchGen
 	// The OpenCode group: the model dropdown for the two backends graphify
 	// does not ship. ocApply is how the Backend picker tells it which plan is
 	// now selected — a dropdown two groups below the choice that
