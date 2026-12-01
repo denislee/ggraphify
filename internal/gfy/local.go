@@ -749,8 +749,13 @@ type unitFacts struct {
 }
 
 // applies is the rule both callers used: the per-user unit counts only when
-// enabled (a disabled one is a leftover beside the system server — see
-// unitEnabled), the system unit whenever it exists.
+// enabled, the system unit whenever it exists.
+//
+// The distinction is load-bearing. `systemctl --user disable` removes the
+// wants/ symlink and leaves the unit file exactly where it was, so a machine
+// that has moved from a per-user ollama to the distro's system-wide one still
+// has a user unit that exists. Acting on that would start a second server
+// against a second model store.
 func (u unitFacts) applies() bool {
 	if u.user {
 		return u.enabled
@@ -1496,9 +1501,9 @@ func StartOllama() (string, error) {
 
 // waitOllama polls until the server answers or limit passes. Each pass is one
 // GET of the model list — not a full probe, which while the server is down
-// also derives a context slot from systemd (four spawns) every 400 ms. The
-// probe cache is dropped once, when it answers, so the next ProbeLocal
-// measures the server that is now there.
+// also derives a context slot from systemd every 400 ms. The probe cache is
+// dropped once, when it answers, so the next ProbeLocal measures the server
+// that is now there.
 func waitOllama(limit, every time.Duration) bool {
 	deadline := time.Now().Add(limit)
 	for {
@@ -1588,10 +1593,11 @@ func ollamaRoute() (ollamaStartRoute, error) {
 	if Ollama() == "" {
 		return startedNot, errNoOllama
 	}
+	units := ollamaUnits()
 	switch {
-	case unitEnabled("ollama.service", "--user"):
+	case units[0].applies():
 		return startedUserUnit, nil
-	case unitExists("ollama.service"):
+	case units[1].exists:
 		// A SYSTEM unit owns ollama on this machine. Starting a user unit
 		// instead would contend for the same port behind systemd's back, and a
 		// detached `ollama serve` would run a second server against a
@@ -1619,54 +1625,14 @@ func CanStartOllama() error {
 	return err
 }
 
-// unitExists asks systemd whether it knows a unit, without starting anything.
-// `systemctl cat` exits non-zero for a unit that does not exist, which is the
-// cheapest available yes/no. scope is "--user", or nothing at all for the
-// system manager.
-func unitExists(unit string, scope ...string) bool {
-	return systemctlOK(append(append([]string{}, scope...), "cat", unit))
-}
-
-// unitEnabled is stricter than unitExists: the unit file is there AND systemd
-// has been told to run it.
-//
-// The distinction is load-bearing. `systemctl --user disable` removes the
-// wants/ symlink and leaves the unit file exactly where it was, so a machine
-// that has moved from a per-user ollama to the distro's system-wide one still
-// has a user unit that `cat` finds. Acting on that would start a second
-// server against a second model store.
-func unitEnabled(unit string, scope ...string) bool {
-	if !unitExists(unit, scope...) {
-		return false
-	}
-	return systemctlOK(append(append([]string{}, scope...), "is-enabled", unit))
-}
-
 // systemOwnsOllama reports whether the distro's system-wide unit is the one
 // running ollama here, which decides which command widens its context slot.
 //
-// Memoised because ContextAdvice is rendered on the main thread, into a
-// settings row that redraws, and three systemctl subprocesses per redraw is
-// three too many. How ollama is installed does not change while the board is
-// open; if it does, so does the answer on the next launch.
+// It reads ollamaUnits, which is cached, because ContextAdvice is rendered on
+// the main thread into a settings row that redraws.
 func systemOwnsOllama() bool {
-	systemUnitOnce.Do(func() {
-		systemUnitOnce.owns = unitExists("ollama.service") &&
-			!unitEnabled("ollama.service", "--user")
-	})
-	return systemUnitOnce.owns
-}
-
-var systemUnitOnce struct {
-	sync.Once
-	owns bool
-}
-
-func systemctlOK(args []string) bool {
-	if _, err := exec.LookPath("systemctl"); err != nil {
-		return false
-	}
-	return exec.Command("systemctl", args...).Run() == nil
+	u := ollamaUnits()
+	return u[1].exists && !u[0].applies()
 }
 
 // PullOllamaCommand is the exact command that would fetch a model, for the UI

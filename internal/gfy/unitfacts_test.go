@@ -80,3 +80,34 @@ func TestWaitOllamaPollsCheaply(t *testing.T) {
 		t.Fatal("waitOllama reported a silent server as up")
 	}
 }
+
+// TestCanStartOllamaReadsCachedUnits pins round-3 W15: the start route comes
+// from ollamaUnits, so a sweep's worth of CanStartOllama calls costs the two
+// cached `systemctl show` spawns and not two or three per call; and a disabled
+// per-user unit beside an existing system one still routes to "needs root".
+func TestCanStartOllamaReadsCachedUnits(t *testing.T) {
+	t.Setenv(OllamaBinVar, "/fake/ollama")
+	calls := 0
+	orig := systemctlOutput
+	systemctlOutput = func(args ...string) ([]byte, error) {
+		calls++
+		if args[0] == "--user" {
+			return []byte("LoadState=loaded\nUnitFileState=disabled\n"), nil
+		}
+		return []byte("LoadState=loaded\nUnitFileState=enabled\n"), nil
+	}
+	t.Cleanup(func() { systemctlOutput = orig; invalidateUnitFacts() })
+	invalidateUnitFacts()
+
+	for range 100 {
+		if err := CanStartOllama(); !NeedsRoot(err) {
+			t.Fatalf("CanStartOllama = %v, want needs-root", err)
+		}
+	}
+	if !systemOwnsOllama() {
+		t.Fatal("systemOwnsOllama = false beside a disabled user unit")
+	}
+	if calls != 2 {
+		t.Fatalf("100 CanStartOllama calls spawned systemctl %d times, want 2", calls)
+	}
+}

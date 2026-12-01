@@ -6,7 +6,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"os"
-	"os/exec"
 	"strconv"
 	"strings"
 	"testing"
@@ -331,37 +330,6 @@ func TestStartOllamaAlreadyRunning(t *testing.T) {
 	}
 	if how != "already running" {
 		t.Errorf("how = %q", how)
-	}
-}
-
-// unitEnabled must be strictly narrower than unitExists, because a machine
-// that has moved from a per-user ollama to the distro's system one keeps the
-// disabled user unit file on disk. Acting on mere existence would start a
-// second server against a second model store — the failure that makes an
-// already-pulled model look like it vanished.
-func TestUnitEnabledIsNarrowerThanUnitExists(t *testing.T) {
-	if _, err := exec.LookPath("systemctl"); err != nil {
-		t.Skip("no systemctl on this machine")
-	}
-	// A name systemd cannot know, so both must be false and neither may panic
-	// on the variadic scope.
-	const bogus = "ggraphify-no-such-unit-2f9c.service"
-	for _, scope := range [][]string{nil, {"--user"}} {
-		if unitExists(bogus, scope...) {
-			t.Errorf("unitExists(%q, %v) = true", bogus, scope)
-		}
-		if unitEnabled(bogus, scope...) {
-			t.Errorf("unitEnabled(%q, %v) = true", bogus, scope)
-		}
-	}
-	// And enabled can never be true where exists is false, for any unit this
-	// machine actually has.
-	for _, u := range []string{"ollama.service", "dbus.service", "basic.target"} {
-		for _, scope := range [][]string{nil, {"--user"}} {
-			if unitEnabled(u, scope...) && !unitExists(u, scope...) {
-				t.Errorf("%s %v: enabled but not existing", u, scope)
-			}
-		}
 	}
 }
 
