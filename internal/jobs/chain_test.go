@@ -69,7 +69,7 @@ func TestChainRunsStepsInOrder(t *testing.T) {
 		func(res ChainResult) { ch <- res })
 
 	res := waitChain(t, ch)
-	if !res.OK() {
+	if !chainOK(res) {
 		t.Fatalf("chain did not finish: %+v", res)
 	}
 	b, err := os.ReadFile(log)
@@ -102,7 +102,7 @@ func TestChainStopsAtTheFirstFailure(t *testing.T) {
 		func(res ChainResult) { ch <- res })
 
 	res := waitChain(t, ch)
-	if res.OK() {
+	if chainOK(res) {
 		t.Fatal("a chain with a failing step must not report OK")
 	}
 	if res.Ran != 1 {
@@ -150,7 +150,10 @@ func TestEmptyChainCallsBackImmediately(t *testing.T) {
 	defer r.Close()
 	ch := make(chan ChainResult, 1)
 	r.SubmitChain(nil, func(res ChainResult) { ch <- res })
-	if res := waitChain(t, ch); !res.OK() {
+	if res := waitChain(t, ch); !chainOK(res) {
 		t.Fatalf("empty chain = %+v, want OK", res)
 	}
 }
+
+// chainOK reports whether the whole chain ran.
+func chainOK(c ChainResult) bool { return c.Err == nil && c.Ran == c.Total }

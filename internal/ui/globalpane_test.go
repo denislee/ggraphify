@@ -387,3 +387,8 @@ func TestGlobalPaneFilterKeystrokeRebuildsNothing(t *testing.T) {
 		t.Error("a member that does not match is still shown")
 	}
 }
+
+// showRow is showRowHay for a row whose haystack is not cached.
+func (p *globalPane) showRow(r board.Row) bool {
+	return p.showRowHay(&r, rowHay(r))
+}

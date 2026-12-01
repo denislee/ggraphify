@@ -25,9 +25,6 @@ type ChainResult struct {
 	Err error
 }
 
-// OK reports whether the whole chain ran.
-func (c ChainResult) OK() bool { return c.Err == nil && c.Ran == c.Total }
-
 // SubmitChain runs steps in order, submitting each one only after the previous
 // has succeeded, and stopping at the first failure or cancellation.
 //

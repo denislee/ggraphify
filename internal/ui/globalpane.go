@@ -453,12 +453,8 @@ func (p *globalPane) showMember(m globalMember) bool {
 	return p.matches(h)
 }
 
-// showRow is both filters, for a repository row whose haystack is not cached.
-func (p *globalPane) showRow(r board.Row) bool {
-	return p.showRowHay(&r, rowHay(r))
-}
-
-// showRowHay is showRow over a precomputed haystack.
+// showRowHay is both filters, for a repository row over its precomputed
+// haystack.
 func (p *globalPane) showRowHay(r *board.Row, h string) bool {
 	return p.inFolder(r) && p.matches(h)
 }
