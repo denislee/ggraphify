@@ -266,7 +266,7 @@ const driftPathsMax = 100
 //   - The walk honours nested .gitignore files, not only the root one. A
 //     subdirectory ignoring its own generated artefacts is the ordinary shape
 //     of a monorepo, and every one of those files read as drift.
-func DriftOf(repo, out string, ignore map[string]bool, base Baseline) Drift {
+func DriftOf(repo, out string, base Baseline) Drift {
 	var d Drift
 	man, ok := readDriftManifest(filepath.Join(out, "manifest.json"))
 	if !ok || len(man) == 0 {
@@ -325,8 +325,7 @@ func DriftOf(repo, out string, ignore map[string]bool, base Baseline) Drift {
 			// central --out-base does not delete the in-tree graphify-out a
 			// previous run left behind, and its 800-odd cached files are not
 			// drift in the checkout.
-			if driftSkip[name] || path == outDir || name == DefaultOutName ||
-				(ignore != nil && ignore[name]) {
+			if driftSkip[name] || path == outDir || name == DefaultOutName {
 				return fs.SkipDir
 			}
 			if rel == graftShimDir {

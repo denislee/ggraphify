@@ -31,11 +31,11 @@ func TestDriftOfAllocs(t *testing.T) {
 		t.Skip("allocation budgets do not hold under -race")
 	}
 	f := driftAllocsFixture(t)
-	DriftOf(f.repo, f.out, nil, Baseline{}) // warm the reader pool
+	DriftOf(f.repo, f.out, Baseline{}) // warm the reader pool
 	r := testing.Benchmark(func(b *testing.B) {
 		b.ReportAllocs()
 		for b.Loop() {
-			if d := DriftOf(f.repo, f.out, nil, Baseline{}); len(d.Added)+len(d.Changed)+len(d.Removed) != 0 {
+			if d := DriftOf(f.repo, f.out, Baseline{}); len(d.Added)+len(d.Changed)+len(d.Removed) != 0 {
 				b.Fatalf("unexpected drift %+v", d)
 			}
 		}

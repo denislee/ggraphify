@@ -129,7 +129,7 @@ func TestDriftIgnoresGraftShims(t *testing.T) {
 	// report the shim as added.
 	f.manifest(map[string]float64{"a.cjs": future()})
 
-	d := DriftOf(f.repo, f.out, nil, Baseline{})
+	d := DriftOf(f.repo, f.out, Baseline{})
 	if len(d.Added) != 0 || len(d.Removed) != 0 {
 		t.Fatalf("Added = %v, Removed = %v, want neither — the shim is excluded",
 			d.Added, d.Removed)
@@ -138,7 +138,7 @@ func TestDriftIgnoresGraftShims(t *testing.T) {
 	// The rule is a directory rule, not a blanket: an untracked .cjs at the
 	// root is still drift.
 	f.write("b.cjs", "module.exports = 3")
-	d = DriftOf(f.repo, f.out, nil, Baseline{})
+	d = DriftOf(f.repo, f.out, Baseline{})
 	if len(d.Added) != 1 || d.Added[0] != "b.cjs" {
 		t.Fatalf("Added = %v, want exactly [b.cjs]", d.Added)
 	}
@@ -159,7 +159,7 @@ func TestDriftIgnoresGraftAgentFiles(t *testing.T) {
 	f.write("AGENTS.md", "# agents")
 	f.write(".claude/skills/graft/SKILL.md", "# graft")
 
-	d := DriftOf(f.repo, f.out, nil, Baseline{})
+	d := DriftOf(f.repo, f.out, Baseline{})
 	if len(d.Added) != 0 || len(d.Removed) != 0 {
 		t.Fatalf("Added = %v, Removed = %v, want neither — graft's files are excluded",
 			d.Added, d.Removed)
@@ -168,7 +168,7 @@ func TestDriftIgnoresGraftAgentFiles(t *testing.T) {
 	// The rule is these paths, not a blanket: an unrelated untracked .md at
 	// the root is still drift.
 	f.write("b.md", "# b")
-	d = DriftOf(f.repo, f.out, nil, Baseline{})
+	d = DriftOf(f.repo, f.out, Baseline{})
 	if len(d.Added) != 1 || d.Added[0] != "b.md" {
 		t.Fatalf("Added = %v, want exactly [b.md]", d.Added)
 	}
@@ -200,11 +200,11 @@ func TestDriftDoesNotRespawnGitForGraftRootFiles(t *testing.T) {
 	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
 	spawns := func() int { b, _ := os.ReadFile(log); return strings.Count(string(b), "x") }
 
-	if d := DriftOf(f.repo, f.out, nil, Baseline{}); len(d.Added) != 0 {
+	if d := DriftOf(f.repo, f.out, Baseline{}); len(d.Added) != 0 {
 		t.Fatalf("Added = %v, want none — graft's root files are excluded", d.Added)
 	}
 	first := spawns()
-	if d := DriftOf(f.repo, f.out, nil, Baseline{}); len(d.Added) != 0 {
+	if d := DriftOf(f.repo, f.out, Baseline{}); len(d.Added) != 0 {
 		t.Fatalf("second pass Added = %v, want none", d.Added)
 	}
 	if n := spawns() - first; n != 0 {
@@ -363,7 +363,7 @@ func TestDriftWalksASymlinkedCheckout(t *testing.T) {
 	if err := os.Symlink(f.repo, link); err != nil {
 		t.Fatal(err)
 	}
-	d := DriftOf(link, filepath.Join(link, "graphify-out"), nil, Baseline{})
+	d := DriftOf(link, filepath.Join(link, "graphify-out"), Baseline{})
 	if len(d.Added) != 1 || d.Added[0] != "b.go" || len(d.Changed) != 1 || d.Changed[0] != "a.go" {
 		t.Fatalf("drift through link = %+v, want Added [b.go] Changed [a.go]", d)
 	}
@@ -382,7 +382,7 @@ func TestDriftSkipsOnlyTheExactOutDir(t *testing.T) {
 	f.write("internal/graph/new.go", "package graph")
 	f.write(".kb/graph/cache/x.go", "package x")
 	f.manifest(map[string]float64{"a.go": future()})
-	d := DriftOf(repo, out, nil, Baseline{})
+	d := DriftOf(repo, out, Baseline{})
 	if len(d.Added) != 1 || d.Added[0] != "internal/graph/new.go" {
 		t.Fatalf("Added = %v, want exactly [internal/graph/new.go]", d.Added)
 	}
@@ -398,7 +398,7 @@ func TestDriftSkipsOnlyTheExactOutDir(t *testing.T) {
 	f.out = ext
 	f.manifest(map[string]float64{"a.go": future()})
 	f.write("cmd/acquiring/main.go", "package main")
-	d = DriftOf(repo, ext, nil, Baseline{})
+	d = DriftOf(repo, ext, Baseline{})
 	want := []string{"cmd/acquiring/main.go", "internal/graph/new.go"}
 	if len(d.Added) != 2 || d.Added[0] != want[0] || d.Added[1] != want[1] {
 		t.Fatalf("Added = %v, want %v", d.Added, want)

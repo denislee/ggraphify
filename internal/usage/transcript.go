@@ -547,13 +547,13 @@ func decodeString(raw json.RawMessage) (string, bool) {
 // slashCommand recognises a user turn that invoked one of the two skills.
 // Claude Code records it as a small XML-ish preamble ahead of the prompt.
 func slashCommand(s string) (Tool, string, bool) {
-	const open, close = "<command-name>", "</command-name>"
+	const open, closeTag = "<command-name>", "</command-name>"
 	i := strings.Index(s, open)
 	if i < 0 {
 		return 0, "", false
 	}
 	rest := s[i+len(open):]
-	j := strings.Index(rest, close)
+	j := strings.Index(rest, closeTag)
 	if j < 0 {
 		return 0, "", false
 	}

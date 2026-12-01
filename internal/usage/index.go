@@ -518,7 +518,7 @@ func (x *Index) Update(ctx context.Context, opts Options) error {
 			if _, ok := sc.present[p]; ok {
 				continue
 			}
-			if i := strings.LastIndexByte(p, filepath.Separator); i >= 0 && contains(sc.listed, p[:i]) {
+			if i := strings.LastIndexByte(p, filepath.Separator); i >= 0 && slices.Contains(sc.listed, p[:i]) {
 				delete(x.GraftFiles, p)
 				dirty = true
 			}
@@ -564,7 +564,7 @@ func (x *Index) add(e Event) {
 		rd.Accounts[e.Account]++
 	}
 	if e.Session != "" {
-		if !contains(rd.Sessions, e.Session) {
+		if !slices.Contains(rd.Sessions, e.Session) {
 			rd.Sessions = append(rd.Sessions, e.Session)
 		}
 		if e.Account != "" {
@@ -641,7 +641,7 @@ func (x *Index) addDelta(d delta) {
 	if d.Session == "" {
 		return
 	}
-	if !contains(rd.Sessions, d.Session) {
+	if !slices.Contains(rd.Sessions, d.Session) {
 		rd.Sessions = append(rd.Sessions, d.Session)
 	}
 	r := x.sessionRoll(d.Session)
@@ -853,15 +853,6 @@ func (x *Index) sweepOwners() bool {
 		}
 	}
 	return changed
-}
-
-func contains(ss []string, s string) bool {
-	for _, v := range ss {
-		if v == s {
-			return true
-		}
-	}
-	return false
 }
 
 // RepoMatch reports whether a session's working directory belongs to a

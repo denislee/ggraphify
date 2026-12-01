@@ -270,14 +270,14 @@ func walkRoot(root, dir string, depth int, opts Options, spec OutSpec, seen map[
 	// with its own Busy flag and autofix record, and so its own concurrent
 	// graphify jobs writing the same output directory. The first path to reach
 	// a tree keeps it; ReadDir's sorted order makes that deterministic.
-	real := dir
+	resolved := dir
 	if r, err := filepath.EvalSymlinks(dir); err == nil {
-		real = r
+		resolved = r
 	}
-	if seen[real] {
+	if seen[resolved] {
 		return
 	}
-	seen[real] = true
+	seen[resolved] = true
 	ents, err := os.ReadDir(dir)
 	if err != nil {
 		return
@@ -782,8 +782,8 @@ func resolve(repos []Repo, spec OutSpec) {
 		if out == "" {
 			out = spec.For(repos[i].Path)
 		}
-		if real, err := filepath.EvalSymlinks(out); err == nil {
-			out = real
+		if resolved, err := filepath.EvalSymlinks(out); err == nil {
+			out = resolved
 		}
 		repos[i].Out = out
 	}

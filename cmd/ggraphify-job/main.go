@@ -343,7 +343,7 @@ func restampBehind(spec discover.OutSpec, repo, kind string) {
 	if graphstate.NeedsUpdateFlag(out) {
 		return
 	}
-	if d := graphstate.DriftOf(repo, out, nil, graphstate.Baseline{}); len(d.Changed) > 0 {
+	if d := graphstate.DriftOf(repo, out, graphstate.Baseline{}); len(d.Changed) > 0 {
 		return
 	}
 	ok, err := graphstate.Restamp(out, sha)

@@ -67,12 +67,12 @@ func TestExcludes(t *testing.T) {
 // one, so the count holds whichever code path spawns it.
 func countGit(t *testing.T) func() int {
 	t.Helper()
-	real, err := exec.LookPath("git")
+	realGit, err := exec.LookPath("git")
 	if err != nil {
 		t.Skip("git is not on PATH")
 	}
 	bin, log := t.TempDir(), filepath.Join(t.TempDir(), "spawns")
-	script := "#!/bin/sh\necho x >> '" + log + "'\nexec '" + real + "' \"$@\"\n"
+	script := "#!/bin/sh\necho x >> '" + log + "'\nexec '" + realGit + "' \"$@\"\n"
 	if err := os.WriteFile(filepath.Join(bin, "git"), []byte(script), 0o755); err != nil {
 		t.Fatal(err)
 	}

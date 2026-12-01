@@ -47,10 +47,6 @@ type Row struct {
 	Pinned   bool `json:"pinned"`
 }
 
-// Key is the row's stable identity: the checkout path. Names collide, output
-// directories can be shared, paths do not.
-func (r Row) Key() string { return r.Path }
-
 // NeedsRebuild is what the update sweep acts on: a graph that no longer
 // answers for the tree under it.
 //
@@ -87,10 +83,6 @@ type Options struct {
 	// graphstate.Options.CommitOnly. For callers that ask only where a graph
 	// is and whether it is behind, such as `ggraphify doctor`.
 	CommitOnly bool
-	// Workers bounds the concurrent graph reads. Zero means NumCPU, capped at
-	// 8: the work is IO-bound on a page cache that is usually warm, and more
-	// goroutines past that only add contention.
-	Workers int
 	// Override is consulted per repository for the exclude/pin flags and for a
 	// redirected output directory. It may be nil.
 	Override func(path string) (out string, excluded, pinned bool)
@@ -149,10 +141,10 @@ func Scan(opts Options) ([]Row, error) {
 	}
 	pruneCaches(opts, repos)
 
-	workers := opts.Workers
-	if workers <= 0 {
-		workers = runtime.NumCPU()
-	}
+	// Concurrent graph reads: NumCPU, capped at 8. The work is IO-bound on a
+	// page cache that is usually warm, and more goroutines past that only add
+	// contention.
+	workers := runtime.NumCPU()
 	if workers > 8 {
 		workers = 8
 	}

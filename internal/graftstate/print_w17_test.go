@@ -10,12 +10,12 @@ import (
 )
 
 // slowPrint is the general decode UnmarshalJSON falls back to, as the oracle.
-func slowPrint(b []byte) (print, error) {
+func slowPrint(b []byte) (fpRecord, error) {
 	var rec [3]printField
 	if err := json.Unmarshal(b, &rec); err != nil {
-		return print{}, err
+		return fpRecord{}, err
 	}
-	p := print{whole: rec[2].set}
+	p := fpRecord{whole: rec[2].set}
 	if rec[0].isNum {
 		p.size = int64(rec[0].num)
 	}
@@ -45,7 +45,7 @@ func TestPrintFastPathParity(t *testing.T) {
 		`[1e400, 1, "big"]`,
 	} {
 		want, werr := slowPrint([]byte(rec))
-		var got print
+		var got fpRecord
 		gerr := json.Unmarshal([]byte(rec), &got)
 		if (werr == nil) != (gerr == nil) || got != want {
 			t.Errorf("%s: got %+v (%v), want %+v (%v)", rec, got, gerr, want, werr)

@@ -1494,7 +1494,7 @@ func (a *App) ackDrift(repo string, since time.Time) {
 	go func() {
 		// Deliberately the raw walk, with no baseline: the point is to record
 		// the whole of what is left, not to add to what was recorded last time.
-		d := graphstate.DriftOf(repo, out, nil, graphstate.Baseline{})
+		d := graphstate.DriftOf(repo, out, graphstate.Baseline{})
 		b := graphstate.MakeBaseline(repo, d, since)
 		// Before the baseline is recorded, because the decision is about the
 		// walk this rescan produced rather than about what the board will

@@ -220,9 +220,6 @@ type Options struct {
 	// SkipDrift omits the tree walk. The board wants drift; a one-shot that
 	// only needs counters does not.
 	SkipDrift bool
-	// Ignore are directory names the drift walk does not descend into, in
-	// addition to the built-in set.
-	Ignore map[string]bool
 	// Baseline is drift a previous successful graphify run already adjudicated,
 	// and which therefore does not count until the files move again. The board
 	// supplies it from its sidecar; a one-shot scan can leave it zero and see
@@ -352,7 +349,7 @@ func oversizedBuiltCommit(out string) string {
 func finishRead(g Graph, opts Options) Graph {
 	out := g.Out
 	if !opts.SkipDrift {
-		d := DriftOf(opts.Repo, out, opts.Ignore, opts.Baseline)
+		d := DriftOf(opts.Repo, out, opts.Baseline)
 		g.DriftAdded, g.DriftChanged, g.DriftRemoved = len(d.Added), len(d.Changed), len(d.Removed)
 		g.DriftFiles = Drift{
 			Added:   capPaths(d.Added),

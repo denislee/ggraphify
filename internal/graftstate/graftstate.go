@@ -210,7 +210,7 @@ func Read(opts Options) (Index, error) {
 type static struct {
 	i      Index
 	fpPath string
-	fp     map[string]print
+	fp     map[string]fpRecord
 	fpOK   bool
 	final  bool // already the whole answer: no index, or a broken one
 }
@@ -260,7 +260,8 @@ func readStatic(opts Options) (static, error) {
 	}
 	i.BuiltAt = wfi.ModTime()
 	if wfi.Size() > MaxWiringBytes {
-		i.State = StateRaw
+		// No State here: finishRead decides it. Deep stays unread (false), so
+		// the verdict is Raw, or Stale when the tree has drifted.
 		i.Err = "wiring.json is larger than the parse ceiling; counters not read"
 	} else if err := readMeta(wiring, &i); err != nil {
 		i.State = StateBroken
@@ -275,7 +276,7 @@ func readStatic(opts Options) (static, error) {
 // finishRead is the drift half: fp is the fingerprint readStatic located,
 // read afresh by the caller (ok false when there is none, or when drift is
 // skipped), and the verdict.
-func finishRead(i Index, fp map[string]print, ok bool, opts Options) Index {
+func finishRead(i Index, fp map[string]fpRecord, ok bool, opts Options) Index {
 	if ok && !opts.SkipDrift {
 		driftOf(opts.Repo, fp, &i)
 	}
@@ -339,9 +340,9 @@ func readMeta(path string, i *Index) error {
 	return nil
 }
 
-// print is one file's record in the fingerprint: size, mtime in milliseconds,
+// fpRecord is one file's record in the fingerprint: size, mtime in milliseconds,
 // and the sha256 of its bytes, exactly as graft writes them.
-type print struct {
+type fpRecord struct {
 	size   int64
 	mtime  float64
 	digest string
@@ -384,7 +385,7 @@ func (f *printField) UnmarshalJSON(b []byte) error {
 // generic path ran json.Unmarshal once per field, three per record, and a
 // 2,930-record fingerprint was 50 ms and 8.8k allocations re-decoded on every
 // drift TTL. Anything else (escapes, nulls, extra fields) takes that path.
-func (p *print) UnmarshalJSON(b []byte) error {
+func (p *fpRecord) UnmarshalJSON(b []byte) error {
 	if fast, ok := parsePrint(b); ok {
 		*p = fast
 		return nil
@@ -394,7 +395,7 @@ func (p *print) UnmarshalJSON(b []byte) error {
 		// Not an array: the old decode failed the whole file here too.
 		return err
 	}
-	*p = print{whole: rec[2].set}
+	*p = fpRecord{whole: rec[2].set}
 	if rec[0].isNum {
 		p.size = int64(rec[0].num)
 	}
@@ -410,7 +411,7 @@ func (p *print) UnmarshalJSON(b []byte) error {
 // parsePrint reads `[size, mtime, "digest"]` with nothing unusual in it — no
 // escape in the digest, both numbers plain — and reports false for anything it
 // does not recognise, so the caller decodes it the general way.
-func parsePrint(b []byte) (print, bool) {
+func parsePrint(b []byte) (fpRecord, bool) {
 	i := 0
 	ws := func() {
 		for i < len(b) && (b[i] == ' ' || b[i] == '\t' || b[i] == '\n' || b[i] == '\r') {
@@ -442,30 +443,30 @@ func parsePrint(b []byte) (print, bool) {
 		return false
 	}
 	if !sep('[') {
-		return print{}, false
+		return fpRecord{}, false
 	}
 	size, ok := num()
 	if !ok || !sep(',') {
-		return print{}, false
+		return fpRecord{}, false
 	}
 	mtime, ok := num()
 	if !ok || !sep(',') || !sep('"') {
-		return print{}, false
+		return fpRecord{}, false
 	}
 	j := bytes.IndexByte(b[i:], '"')
 	if j < 0 || bytes.IndexByte(b[i:i+j], '\\') >= 0 {
-		return print{}, false
+		return fpRecord{}, false
 	}
 	digest := string(b[i : i+j])
 	i += j + 1
 	if !sep(']') {
-		return print{}, false
+		return fpRecord{}, false
 	}
 	ws()
 	if i != len(b) {
-		return print{}, false
+		return fpRecord{}, false
 	}
-	return print{size: int64(size), mtime: mtime, digest: digest, whole: true}, true
+	return fpRecord{size: int64(size), mtime: mtime, digest: digest, whole: true}, true
 }
 
 // readFingerprint reads graft's probe sidecar, already resolved by
@@ -476,7 +477,7 @@ func parsePrint(b []byte) (print, bool) {
 // The bool reports whether a fingerprint was found at all, which is not the
 // same as an empty one: no fingerprint means "nothing recorded, so nothing can
 // have drifted", and the row must not claim freshness it has not checked.
-func readFingerprint(path string) (map[string]print, bool) {
+func readFingerprint(path string) (map[string]fpRecord, bool) {
 	if path == "" {
 		return nil, false
 	}
@@ -487,7 +488,7 @@ func readFingerprint(path string) (map[string]print, bool) {
 	defer f.Close()
 
 	var doc struct {
-		Files map[string]print `json:"files"`
+		Files map[string]fpRecord `json:"files"`
 	}
 	if err := json.NewDecoder(f).Decode(&doc); err != nil {
 		return nil, false
@@ -498,7 +499,7 @@ func readFingerprint(path string) (map[string]print, bool) {
 		}
 	}
 	if doc.Files == nil {
-		doc.Files = map[string]print{}
+		doc.Files = map[string]fpRecord{}
 	}
 	return doc.Files, true
 }
@@ -574,7 +575,7 @@ func newestFingerprint(cache string) string {
 // content hash only for the ones whose stat disagrees. That is graft's own
 // probe rule, and it is why a `touch` or a `git checkout` that restores
 // identical bytes does not show up here as work to do.
-func driftOf(repo string, fp map[string]print, i *Index) {
+func driftOf(repo string, fp map[string]fpRecord, i *Index) {
 	rels := make([]string, 0, len(fp))
 	for rel := range fp {
 		rels = append(rels, rel)
