@@ -141,24 +141,24 @@ func Tilde(p string) string {
 // CompareGroups orders two rows as strings.Compare(GroupOf(x), GroupOf(y))
 // does, without building either path: it runs inside the board's sort
 // comparator, O(n log n) times per sort, where each GroupOf was a Join.
-func CompareGroups(x, y Row) int {
+func CompareGroups(x, y *Row) int {
 	var bx, by [512]byte
 	return bytes.Compare(appendGroup(bx[:0], x), appendGroup(by[:0], y))
 }
 
 // appendGroup appends GroupOf(r) to b. GroupOf's Join only ever cleans a
 // root that ends in a separator, so the plain form is the same bytes.
-func appendGroup(b []byte, r Row) []byte {
+func appendGroup(b []byte, r *Row) []byte {
 	root := r.Root
 	if root == "" {
-		return append(b, GroupOf(r)...)
+		return append(b, GroupOf(*r)...)
 	}
 	seg := firstSegment(r.Group)
 	if seg == "" {
 		return append(b, root...)
 	}
 	if filepath.Clean(root) != root || filepath.Clean(seg) != seg {
-		return append(b, GroupOf(r)...)
+		return append(b, GroupOf(*r)...)
 	}
 	b = append(b, root...)
 	if !strings.HasSuffix(root, string(filepath.Separator)) {

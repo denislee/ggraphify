@@ -21,13 +21,21 @@ func TestCompareGroupsParity(t *testing.T) {
 	for _, x := range rows {
 		for _, y := range rows {
 			want := strings.Compare(GroupOf(x), GroupOf(y))
-			if got := CompareGroups(x, y); got != want {
+			if got := CompareGroups(&x, &y); got != want {
 				t.Errorf("CompareGroups(%q|%q, %q|%q) = %d, want %d", x.Root, x.Group, y.Root, y.Group, got, want)
 			}
 		}
 	}
 	a, b := rows[0], rows[7]
-	if n := testing.AllocsPerRun(100, func() { CompareGroups(a, b) }); n != 0 {
+	if n := testing.AllocsPerRun(100, func() { CompareGroups(&a, &b) }); n != 0 {
 		t.Fatalf("CompareGroups allocated %v times", n)
+	}
+}
+
+func BenchmarkCompareGroups(b *testing.B) {
+	x := Row{Root: "/home/u/git", Group: "team/x", Path: "/home/u/git/team/x/r"}
+	y := Row{Root: "/home/u/git", Group: "team/y", Path: "/home/u/git/team/y/r"}
+	for b.Loop() {
+		CompareGroups(&x, &y)
 	}
 }
