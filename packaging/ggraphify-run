@@ -38,7 +38,7 @@ note() {
 # from that inode, and a rename leaves the running process on its old inode.
 buildone() {
 	tmp="$1.new.$$"
-	if err=$("$GO" build -ldflags "-X main.version=$VERSION" -o "$tmp" "$2" 2>&1); then
+	if err=$("$GO" build -ldflags "-X github.com/dns/ggraphify/internal/gfy.AppVersion=$VERSION" -o "$tmp" "$2" 2>&1); then
 		mv -f "$tmp" "$1"
 		return 0
 	fi

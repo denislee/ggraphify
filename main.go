@@ -36,9 +36,6 @@ import (
 	"github.com/dns/ggraphify/internal/ui"
 )
 
-// version is stamped by the Makefile; "dev" when built with a bare `go build`.
-var version = "dev"
-
 func main() {
 	var (
 		roots   = flag.String("roots", "", "comma-separated scan roots (default: the stored preference, else ~/git, ~/tmp, ~/.graphify/repos)")
@@ -66,7 +63,7 @@ func main() {
 	flag.Parse()
 
 	if *showVer {
-		fmt.Println("ggraphify", version)
+		fmt.Println("ggraphify", gfy.AppVersion)
 		return
 	}
 	if *dark && *light {
@@ -104,11 +101,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	// gfy sends this as the User-Agent of the one thing it talks to directly:
-	// the OpenCode Go proxy's requests to the gateway, which asks a client to
-	// name itself rather than arrive as a generic SDK.
-	gfy.AppVersion = version
-	applog.Infof("ggraphify %s starting — %s", version, store.DefaultPath())
+	applog.Infof("ggraphify %s starting — %s", gfy.AppVersion, store.DefaultPath())
 
 	st := store.Open(store.DefaultPath())
 	if aside, err := st.Corrupt(); err != nil {
@@ -131,7 +124,7 @@ func main() {
 		Dark:       *dark,
 		ForceLight: *light,
 		SetFlags:   setFlags,
-		Version:    version,
+		Version:    gfy.AppVersion,
 		ShowHidden: *hidden,
 	}
 	if *roots != "" {

@@ -73,10 +73,12 @@ const (
 	openCodeProbePlans = " plans=go,zen,ollama"
 )
 
-// AppVersion is ggraphify's own version, set by main from the value the
-// Makefile stamps. It exists here for one reason: the User-Agent this proxy
-// sends, which OpenCode Go asks to be the client's own rather than a generic
-// SDK name.
+// AppVersion is ggraphify's own version, stamped by the Makefile and the
+// launcher with -X into every binary (the board, ggraphify-job and
+// ggraphify-scan); "dev" when built with a bare `go build`. It lives here
+// rather than in main because ggraphify-job can host the OpenCode proxy too,
+// whose User-Agent OpenCode Go asks to be the client's own rather than a
+// generic SDK name.
 var AppVersion = "dev"
 
 // proxyStart serialises StartOpenCodeProxy's check-then-bind. Without it two

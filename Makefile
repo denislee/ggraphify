@@ -16,7 +16,7 @@ APPDIR  := $(PREFIX)/share/applications
 ICONDIR := $(PREFIX)/share/icons/hicolor/scalable/apps
 GOFILES := $(shell find . -name '*.go' -not -path './.git/*')
 VERSION := $(shell git describe --tags --always --dirty 2>/dev/null || echo dev)
-LDFLAGS := -X main.version=$(VERSION)
+LDFLAGS := -X github.com/dns/ggraphify/internal/gfy.AppVersion=$(VERSION)
 
 # Baked into the launcher so it can find this checkout and a go toolchain from
 # a session that has neither on PATH — fuzzel does not source your shell rc.
@@ -38,10 +38,10 @@ ggraphify: $(GOFILES) go.mod go.sum
 	$(GO) build -ldflags "$(LDFLAGS)" -o $@ .
 
 ggraphify-scan: $(GOFILES) go.mod go.sum
-	$(GO) build -o $@ ./cmd/ggraphify-scan
+	$(GO) build -ldflags "$(LDFLAGS)" -o $@ ./cmd/ggraphify-scan
 
 ggraphify-job: $(GOFILES) go.mod go.sum
-	$(GO) build -o $@ ./cmd/ggraphify-job
+	$(GO) build -ldflags "$(LDFLAGS)" -o $@ ./cmd/ggraphify-job
 
 # The one target for "build it and look at it". It rebuilds only if a source
 # file moved — Go's build cache keeps the expensive cgo/GTK4 objects, so an
