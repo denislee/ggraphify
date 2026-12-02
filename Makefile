@@ -109,8 +109,8 @@ install:
 	# a symbolised trace. Stripping only this seed copy saves several MB.
 	install -d $(LIBDIR)
 	$(GO) build -trimpath -ldflags "-s -w $(LDFLAGS)" -o $(LIBDIR)/ggraphify .
-	$(GO) build -trimpath -ldflags "-s -w" -o $(LIBDIR)/ggraphify-scan ./cmd/ggraphify-scan
-	$(GO) build -trimpath -ldflags "-s -w" -o $(LIBDIR)/ggraphify-job ./cmd/ggraphify-job
+	$(GO) build -trimpath -ldflags "-s -w $(LDFLAGS)" -o $(LIBDIR)/ggraphify-scan ./cmd/ggraphify-scan
+	$(GO) build -trimpath -ldflags "-s -w $(LDFLAGS)" -o $(LIBDIR)/ggraphify-job ./cmd/ggraphify-job
 	install -d $(BINDIR)
 	sed -e 's|@SRC@|$(SRCDIR)|' -e 's|@GO@|$(GO)|' -e 's|@LIBEXEC@|$(LIBDIR)/ggraphify|' \
 		packaging/ggraphify-run > $(BINDIR)/ggraphify
